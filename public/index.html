@@ -425,6 +425,23 @@ footer b{font:400 1.25rem/1 var(--display);letter-spacing:.01em;color:var(--fg);
   <button class="btn" id="global-more" type="button" hidden>Mostrar mais resultados</button>
 </section>
 <section class="home-screen" id="inicio" aria-labelledby="home-title">
+  <div id="home-search-slot" class="wrap home-search-slot">
+    <div class="global-search-row">
+      <form id="global-search" role="search" aria-label="Pesquisa geral">
+        <label class="sr" for="global-term">Palavra-chave</label>
+        <input id="global-term" name="q" type="search" maxlength="120" placeholder="Buscar por nome, empresa, serviço ou tecnologia">
+        <label class="sr" for="global-type">Filtrar por tipo</label>
+        <select id="global-type" name="tipo">
+          <option value="todos">Tudo</option>
+          <option value="trabalhos">Trabalhos</option>
+          <option value="pessoas">Pessoas e devs</option>
+          <option value="empresas">Empresas e recrutadores</option>
+          <option value="sites">Sites e portfólios</option>
+        </select>
+        <button type="submit" class="btn btn-solid">Buscar</button>
+      </form>
+    </div>
+  </div>
   <div class="wrap home-layout">
     <div class="home-copy">
       <h1 id="home-title" tabindex="-1">Ache o dev.<br>Ache o trabalho.</h1>
@@ -443,21 +460,6 @@ footer b{font:400 1.25rem/1 var(--display);letter-spacing:.01em;color:var(--fg);
         <div><a class="btn btn-solid" href="#dev">Buscar vagas</a><a class="home-link" href="#dev-servicos">Anunciar serviço</a></div>
       </section>
     </div>
-  <div class="global-search-row">
-    <form id="global-search" role="search" aria-label="Pesquisa geral">
-      <label class="sr" for="global-term">Palavra-chave</label>
-      <input id="global-term" name="q" type="search" maxlength="120" placeholder="Buscar por nome, empresa, serviço ou tecnologia">
-      <label class="sr" for="global-type">Filtrar por tipo</label>
-      <select id="global-type" name="tipo">
-        <option value="todos">Tudo</option>
-        <option value="trabalhos">Trabalhos</option>
-        <option value="pessoas">Pessoas e devs</option>
-        <option value="empresas">Empresas e recrutadores</option>
-        <option value="sites">Sites e portfólios</option>
-      </select>
-      <button type="submit" class="btn btn-solid">Buscar</button>
-    </form>
-  </div>
   </div>
   <section class="wrap home-recent" aria-labelledby="home-recent-title">
     <div class="home-section-head">

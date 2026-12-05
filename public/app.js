@@ -833,7 +833,7 @@
   /* ---------- pesquisa geral ---------- */
   const searchTypes=['todos','trabalhos','pessoas','empresas','sites'];
   const searchTerm=$('#global-term'), searchType=$('#global-type');
-  const searchRow=$('.global-search-row'), homeSearchSlot=$('.home-layout'), resultsSearchSlot=$('#results-search-slot');
+  const searchRow=$('.global-search-row'), homeSearchSlot=$('#home-search-slot'), resultsSearchSlot=$('#results-search-slot');
   let activeSearch=null, searchFailed=false, searchLimit=24;
 
   function publicPortfolio(value){
