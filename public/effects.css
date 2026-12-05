@@ -236,7 +236,17 @@ main{flex:1;min-width:0}
 .hdr-in{align-items:center;column-gap:1.3rem}
 .brand{padding:0;text-decoration:none;gap:.6rem}
 .brand b{font:800 1.25rem/1 var(--font);letter-spacing:-.055em;text-transform:none}
-.brand-symbol{display:grid;place-items:center;width:2rem;height:2rem;border-radius:.65rem;background:var(--accent);color:var(--on-accent);font:700 .8rem/1 var(--mono)}
+.brand-symbol{
+  position:relative;display:block;flex:none;width:1.8rem;aspect-ratio:1;border-radius:.59rem;
+  background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 83%,var(--on-accent)),var(--accent));
+  color:var(--on-accent);
+}
+.brand-symbol::before,.brand-symbol::after{
+  content:"";position:absolute;top:50%;width:.53rem;height:.72rem;box-sizing:border-box;
+  border:2px solid currentColor;border-radius:.09rem .55rem .55rem .09rem;
+}
+.brand-symbol::before{left:22%;transform:translateY(-62%);opacity:.62}
+.brand-symbol::after{left:47%;transform:translateY(-39%)}
 .site-nav{border:0;gap:.18rem}
 .site-nav a{border:0;border-radius:.6rem;padding:.55rem .85rem;text-decoration:none;font:650 .92rem/1.25 var(--font)}
 .site-nav a[aria-current]{background:var(--accent-soft);color:var(--accent-ink);box-shadow:none}
@@ -337,7 +347,9 @@ main{flex:1;min-width:0}
   .board{overflow:visible}
 }
 @media(max-width:560px){
-  .brand-symbol{display:none}
+  .brand{gap:.35rem}
+  .brand-symbol{width:1.55rem;border-radius:.52rem}
+  .brand-symbol::before,.brand-symbol::after{width:.48rem;height:.65rem}
   .brand b{font-size:1.18rem}
   .hdr-in .tools{margin-left:auto;gap:.3rem}
   .hdr .btn{padding:.48rem .57rem;min-height:2.4rem;font-size:.78rem}
