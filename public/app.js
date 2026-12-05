@@ -1182,6 +1182,25 @@
   window.addEventListener('blur',hideCursor);
   cursorMotion.addEventListener?.('change',hideCursor);
 
+  const buttonPresses=new WeakMap();
+  document.addEventListener('click',function(event){
+    const button=event.target.closest?.('button,a.btn,[role="button"]');
+    if(!button||button.matches(':disabled,[aria-disabled="true"]')||typeof button.animate!=='function')return;
+
+    const subtle=reduced();
+    const frames=subtle ? [
+      {filter:'brightness(.92)'},
+      {filter:'brightness(1.06)',offset:.5},
+      {filter:'brightness(1)'}
+    ] : [
+      {scale:'.96',filter:'brightness(.92)'},
+      {scale:'1.025',filter:'brightness(1.09)',offset:.62},
+      {scale:'1',filter:'brightness(1)'}
+    ];
+    buttonPresses.get(button)?.cancel();
+    buttonPresses.set(button,button.animate(frames,{duration:subtle?150:260,easing:'ease-out'}));
+  },true);
+
   applyPrefs();
   syncForms();
   route(false);
