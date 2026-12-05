@@ -748,19 +748,20 @@
       var data=await api('/publicacoes');
       if(pending||before!==revision)return;
       searchFailed=false;
+      const wasLoaded=loaded, previousAccount=accountName;
       var changed=JSON.stringify([store.pedidos,store.servicos])!==JSON.stringify([data.pedidos,data.servicos]);
       store.pedidos=data.pedidos;
       store.servicos=data.servicos;
       if(!loaded||changed){detailFor=undefined;loaded=true;renderAll();}
       syncAccount(data.username,data.hasAvatar);
       syncProposalCount(data.propostasNaoLidas);
-      loaded=true;
+      if(!wasLoaded||previousAccount!==accountName)route(false);
       showLinkedJob();
       $('#connection').hidden=true;
     }catch(error){
       if(!loaded){
         searchFailed=true;
-        renderGlobalSearch();
+        route(false);
         $('#home-project-status').textContent='Não foi possível carregar os trabalhos agora.';
       }
       $('#connection-msg').textContent=error.message;
@@ -904,6 +905,14 @@
   function submitSearch(){
     go(directoryLink('pesquisa',{q:searchTerm.value.trim(),tipo:searchType.value}).slice(1));
   }
+  const clearSearch=$('#global-clear');
+  function syncClearSearch(){clearSearch.hidden=!searchTerm.value;}
+  searchTerm.addEventListener('input',syncClearSearch);
+  clearSearch.onclick=function(){
+    searchTerm.value='';syncClearSearch();
+    if(activeSearch)submitSearch();
+    searchTerm.focus();
+  };
   $('#global-search').onsubmit=function(event){event.preventDefault();submitSearch();};
   searchType.onchange=function(){if(activeSearch)submitSearch();};
   $('#global-retry').onclick=refresh;
@@ -919,10 +928,22 @@
   function route(moveFocus){
     const [key,query='']=location.hash.slice(1).split('?');
     const params=new URLSearchParams(query);
-    const current=Object.hasOwn(ROUTES,key)?ROUTES[key]:null;
+    const requested=Object.hasOwn(ROUTES,key)?ROUTES[key]:null;
+    const restricted=Boolean(requested)&&!accountName;
+    const current=restricted?null:requested;
     const searching=key==='pesquisa';
-    const area=searching?'pesquisa':current?.tab||'inicio';
-    $('#inicio').hidden=Boolean(current)||searching;
+    const area=searching?'pesquisa':requested?.tab||'inicio';
+    $('#inicio').hidden=Boolean(requested)||searching;
+    $('#login-required').hidden=!restricted;
+    if(restricted){
+      const name=area==='empresa'?'Empresas':'Devs';
+      $('#access-title').textContent=loaded?'Entre para acessar a área de '+name:'Acessar a área de '+name;
+      $('#access-message').textContent=loaded
+        ?'Faça login ou crie uma conta para continuar.'
+        :searchFailed?'Não foi possível verificar sua sessão.':'Verificando sua sessão…';
+      $('#access-actions').hidden=!loaded;
+      $('#access-retry').hidden=loaded||!searchFailed;
+    }
     $('#global-results').hidden=!searching;
     const searchSlot=searching?resultsSearchSlot:homeSearchSlot;
     if(searchRow.parentElement!==searchSlot)searchSlot.append(searchRow);
@@ -931,6 +952,7 @@
     if(activeSearch){
       searchTerm.value=activeSearch.q;
       searchType.value=activeSearch.type;
+      syncClearSearch();
       searchLimit=24;renderGlobalSearch();
     }
     $('#panels').hidden=!current;
@@ -945,15 +967,21 @@
       setSel($('#sub-'+sub),active);
       $('#view-'+sub).hidden=!active;
     });
-    applyDirectoryLink(key,params);
-    document.title=searching?'Resultados da busca · DeskDev':current?$('#sub-'+current.sub).textContent+' · DeskDev':'DeskDev';
+    applyDirectoryLink(restricted?'':key,params);
+    document.title=restricted?'Acesso à conta · DeskDev':searching?'Resultados da busca · DeskDev':current?$('#sub-'+current.sub).textContent+' · DeskDev':'DeskDev';
     if(moveFocus){
-      const target=searching?$('#global-results-title'):current?$('#sub-'+current.sub):$('#home-title');
+      const target=restricted?$('#access-title'):searching?$('#global-results-title'):current?$('#sub-'+current.sub):$('#home-title');
       target.focus({preventScroll:true});
       window.scrollTo({top:0,behavior:'instant'});
     }
     showLinkedJob();
   }
+  function openAccessForm(create){
+    setAccountMode(create);accountDialog.showModal();
+  }
+  $('#access-login').onclick=()=>openAccessForm(false);
+  $('#access-signup').onclick=()=>openAccessForm(true);
+  $('#access-retry').onclick=refresh;
   const linkedFilters=new Set();
   let linkedJob=null;
   function applyDirectoryLink(key,params){
