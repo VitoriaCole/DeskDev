@@ -468,6 +468,7 @@
     accountHasAvatar=Boolean(hasAvatar);
     $('#account-label').textContent=name?'Meu perfil':'Entrar';
     $('#signup-btn').hidden=Boolean(name);
+    $('#footer-signup').hidden=Boolean(name);
     $('#profile-name').textContent=name?'@'+name:'';
     $$('.avatar-editor').forEach(function(editor){
       editor.hidden=!name;
@@ -979,6 +980,16 @@
   function openAccessForm(create){
     setAccountMode(create);accountDialog.showModal();
   }
+  $('#footer-signup').onclick=()=>openAccessForm(true);
+  const footerInfo=$('#footer-info');
+  function openFooterInfo(cookies){
+    $('#footer-guide-content').hidden=cookies;
+    $('#footer-cookies-content').hidden=!cookies;
+    footerInfo.setAttribute('aria-labelledby',cookies?'footer-cookies-title':'footer-info-title');
+    footerInfo.showModal();
+  }
+  $('#footer-guide').onclick=()=>openFooterInfo(false);
+  $('#footer-cookies').onclick=()=>openFooterInfo(true);
   $('#access-login').onclick=()=>openAccessForm(false);
   $('#access-signup').onclick=()=>openAccessForm(true);
   $('#access-retry').onclick=refresh;

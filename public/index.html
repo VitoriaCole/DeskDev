@@ -271,8 +271,6 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
 .band h2{position:relative;z-index:1;font:400 clamp(2.2rem,5.5vw,4rem)/.95 var(--display);text-transform:uppercase;text-wrap:balance}
 .band .btn{position:relative;z-index:1}
 .band .btn-solid:hover{background:var(--on-ink);border-color:var(--on-ink);color:var(--ink)}
-footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px;padding-block:22px;font:400 .6875rem/1.7 var(--mono);letter-spacing:.04em;color:var(--muted)}
-footer b{font:400 1.25rem/1 var(--display);letter-spacing:.01em;color:var(--fg);text-transform:uppercase}
 .toast-wrap{position:fixed;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));pointer-events:none;z-index:50}
 .toast{max-width:480px;padding:12px 16px;background:var(--fg);color:var(--bg);font-size:.875rem;font-weight:500;opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s}
 .toast.show{opacity:1;transform:none}
@@ -711,12 +709,50 @@ footer b{font:400 1.25rem/1 var(--display);letter-spacing:.01em;color:var(--fg);
   </section>
 </div>
 </main>
-<footer>
-  <div class="wrap">
-    <b>DeskDev</b>
-    <span>Vagas e serviços de desenvolvimento</span>
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-intro">
+      <a class="footer-brand" href="#inicio">Desk<em>Dev</em></a>
+      <p>Vagas e serviços de desenvolvimento para empresas e profissionais.</p>
+      <button class="btn btn-solid" id="footer-signup" type="button">Criar conta</button>
+    </div>
+    <nav aria-labelledby="footer-deskdev">
+      <h2 id="footer-deskdev">DeskDev</h2>
+      <ul>
+        <li><a href="#inicio">Início</a></li>
+        <li><button class="footer-link" id="footer-guide" type="button">Como funciona</button></li>
+        <li><a href="#pesquisa?tipo=trabalhos">Trabalhos disponíveis</a></li>
+      </ul>
+    </nav>
+    <nav aria-labelledby="footer-empresas">
+      <h2 id="footer-empresas">Para empresas</h2>
+      <ul><li><a href="#empresa">Publicar pedido</a></li><li><a href="#empresa-devs">Encontrar devs</a></li></ul>
+    </nav>
+    <nav aria-labelledby="footer-devs">
+      <h2 id="footer-devs">Para devs</h2>
+      <ul><li><a href="#dev">Buscar vagas</a></li><li><a href="#dev-servicos">Anunciar serviço</a></li></ul>
+    </nav>
+  </div>
+  <div class="footer-note">
+    <div class="wrap">
+      <p>Usamos cookies para manter o acesso à sua conta e reconhecer suas publicações.</p>
+      <button class="footer-link" id="footer-cookies" type="button">Sobre os cookies</button>
+    </div>
   </div>
 </footer>
+<dialog id="footer-info" aria-labelledby="footer-info-title">
+  <div id="footer-guide-content" hidden>
+    <h2 id="footer-info-title">Como funciona o DeskDev</h2>
+    <p>Use a pesquisa para explorar os anúncios públicos. Entre na sua conta para acessar as áreas de empresas e devs.</p>
+    <p>Empresas podem publicar pedidos e responder propostas. Devs podem anunciar serviços e enviar propostas a pedidos vinculados a uma conta.</p>
+  </div>
+  <div id="footer-cookies-content" hidden>
+    <h2 id="footer-cookies-title">Cookies e preferências</h2>
+    <p>O DeskDev usa cookies próprios para manter sua sessão e identificar as publicações feitas nesse navegador. Sair da conta encerra a sessão.</p>
+    <p>Seu navegador também guarda favoritos e preferências de cor e tema. Você pode apagar esses dados nas configurações do navegador.</p>
+  </div>
+  <form method="dialog"><button class="btn" type="submit">Fechar</button></form>
+</dialog>
 
 <div class="toast-wrap"><div class="toast" id="toast" role="status" aria-live="polite"></div></div>
 
