@@ -35,13 +35,25 @@ if (!sqlite.prepare('PRAGMA table_info(accounts)').all().some(column => column.n
     sqlite.exec('COMMIT');
   } catch(error) { sqlite.exec('ROLLBACK'); throw error; }
 }
+if (!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE name='proposals'").get()) {
+  const migration = await readFile(new URL('./drizzle/0005_propostas.sql', import.meta.url), 'utf8');
+  sqlite.exec('BEGIN');
+  try { sqlite.exec(migration); sqlite.exec('COMMIT'); }
+  catch(error) { sqlite.exec('ROLLBACK'); throw error; }
+}
+if (!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE name='proposal_events'").get()) {
+  const migration = await readFile(new URL('./drizzle/0006_conversas.sql', import.meta.url), 'utf8');
+  sqlite.exec('BEGIN');
+  try { sqlite.exec(migration); sqlite.exec('COMMIT'); }
+  catch(error) { sqlite.exec('ROLLBACK'); throw error; }
+}
 const DB = {
   prepare(sql) {
     const statement = sqlite.prepare(sql);
     return {
       async all() { return {results: statement.all()}; },
       bind(...values) {
-        return { async first() { return statement.get(...values) || null; } };
+        return { async first() { return statement.get(...values) || null; }, async all() { return {results:statement.all(...values)}; } };
       },
     };
   },

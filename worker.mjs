@@ -5,6 +5,8 @@ const services = ['Site institucional', 'Loja virtual', 'Landing page', 'Agendam
 const budgets = ['Até R$ 500', 'R$ 500 a R$ 1.500', 'R$ 1.500 a R$ 5.000', 'Acima de R$ 5.000', 'A combinar'];
 const headers = {
   'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
   'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
 };
@@ -88,10 +90,13 @@ async function ownerDigest(value) {
 
 function listing(row, owner) {
   const {foto, ...details} = JSON.parse(row.details);
-  return {...details, hasPhoto: Boolean(foto || row.has_photo), id: row.id, ts: row.created_at, mine: row.owner_key === owner};
+  return {...details, hasPhoto: Boolean(foto || row.has_photo), acceptsProposals:Boolean(row.accepts_proposals), id: row.id, ts: row.created_at, mine: row.owner_key === owner};
 }
 
-async function bodyJson(request) {
+async function bodyJson(request, maxBytes=736384) {
+  if (Number(request.headers.get('Content-Length')) > maxBytes) {
+    throw new Invalid('Os dados enviados excedem o tamanho permitido.');
+  }
   if (!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type') ?? '')) {
     throw new Invalid('Envie os dados pelo formulário do DeskDev.');
   }
@@ -105,7 +110,7 @@ async function bodyJson(request) {
       const {value, done} = await reader.read();
       if (done) break;
       length += value.byteLength;
-      if (length > 736384) {
+      if (length > maxBytes) {
         await reader.cancel();
         throw new Invalid('Os dados enviados excedem o tamanho permitido.');
       }
@@ -187,7 +192,7 @@ async function account(request,db,url,token) {
     return json({ok:true},200,{'Set-Cookie':cookie('',url,0)});
   }
   if(!['entrar','criar'].includes(action))return json({erro:'Operação indisponível.'},404);
-  const body=await bodyJson(request);
+  const body=await bodyJson(request,8192);
   let username=String(body?.username??'').trim().toLowerCase();
   const password=body?.password;
   const validName=/^[a-z0-9_.-]{3,32}$/.test(username);
@@ -203,7 +208,7 @@ async function account(request,db,url,token) {
   }else{
     const user=await db.prepare('SELECT username,salt,verifier,retry_at FROM accounts WHERE username=? OR email=?').bind(username,username).first();
     if(user)username=user.username;
-    if(user?.retry_at>Date.now())return json({erro:'Aguarde alguns minutos para tentar novamente.'},429);
+    if(user?.retry_at>Date.now())return json({erro:'Aguarde alguns minutos para tentar novamente.'},429,{'Retry-After':String(Math.max(1,Math.ceil((user.retry_at-Date.now())/1000)))});
     const actual=await verifier(password,user?.salt??'deskdev-unknown-account');
     if(!user||actual!==user.verifier){
       if(user)await db.prepare('UPDATE accounts SET failures=(failures+1)%6,retry_at=CASE WHEN failures>=5 THEN ? ELSE 0 END WHERE username=? RETURNING username').bind(Date.now()+300000,username).first();
@@ -213,7 +218,84 @@ async function account(request,db,url,token) {
   }
   const fresh=crypto.randomUUID().replaceAll('-','');
   await db.prepare('INSERT INTO account_sessions(digest,username,expires) VALUES(?,?,?) RETURNING digest').bind(await ownerDigest(fresh),username,Date.now()+2592000000).first();
+  if(token){
+    await db.prepare('DELETE FROM account_sessions WHERE digest=? RETURNING digest').bind(await ownerDigest(token)).first();
+  }
   return json({username},200,{'Set-Cookie':cookie(fresh,url,2592000)});
+}
+
+async function countUnreadProposals(db,owner){
+  const row=await db.prepare('SELECT count(*) AS total FROM proposal_events WHERE recipient=? AND seen_at IS NULL').bind(owner).first();
+  return row.total;
+}
+
+async function proposalConversation(db,body,username,owner){
+  if(!Number.isSafeInteger(body.id)||body.id<1)throw new Invalid('Proposta inválida.');
+  const row=await db.prepare(`
+    SELECT p.id,p.sender,p.recipient,a.owner_key AS sender_owner
+    FROM proposals p JOIN accounts a ON a.username=p.sender
+    WHERE p.id=? AND (p.sender=? OR p.recipient=?)
+  `).bind(body.id,username,owner).first();
+  if(!row)return json({erro:'Conversas são privadas para os participantes da proposta.'},404);
+  if(body.acao==='mensagem'){
+    const message=text(body,'mensagem',1600);
+    if(typeof body.submission!=='string'||! /^[a-f0-9-]{36}$/.test(body.submission))throw new Invalid('Identificador de mensagem inválido.');
+    const recipient=row.sender===username?row.recipient:row.sender_owner;
+    await db.prepare("INSERT INTO proposal_events(proposal_id,recipient,kind,body,submission) VALUES(?,?,'mensagem',?,?) ON CONFLICT(proposal_id,submission) DO NOTHING RETURNING id").bind(row.id,recipient,message,username+':'+body.submission).first();
+    return json({ok:true},201);
+  }
+  if(body.acao!=='conversa')throw new Invalid('Operação indisponível.');
+  const {results}=await db.prepare(`
+    SELECT id,kind,body,created_at,recipient<>? AS mine
+    FROM proposal_events WHERE proposal_id=? ORDER BY id DESC LIMIT 100
+  `).bind(owner,row.id).all();
+  if(results.length){
+    await db.prepare('UPDATE proposal_events SET seen_at=? WHERE proposal_id=? AND recipient=? AND id<=? AND seen_at IS NULL RETURNING id')
+      .bind(Date.now(),row.id,owner,results[0].id).first();
+  }
+  return json({eventos:results.reverse(),naoLidas:await countUnreadProposals(db,owner)});
+}
+
+async function proposals(request,db,url,session){
+  const {username,owner}=await identity(db,'',session);
+  if(!username)return json({erro:'Entre na sua conta para acessar propostas.'},401);
+  if(request.method==='GET'){
+    const {results}=await db.prepare(`
+      SELECT p.id,p.title,p.sender,p.amount,p.deadline,p.message,
+        p.recipient=? AS received,
+        (SELECT count(*) FROM proposal_events e WHERE e.proposal_id=p.id AND e.recipient=? AND e.seen_at IS NULL) AS unread,
+        CASE WHEN l.id IS NULL AND p.status='pendente' THEN 'encerrada' ELSE p.status END AS status
+      FROM proposals p LEFT JOIN listings l ON l.id=p.listing_id
+      WHERE p.sender=? OR p.recipient=? ORDER BY p.id DESC LIMIT 150
+    `).bind(owner,owner,username,owner).all();
+    return json({propostas:results,naoLidas:await countUnreadProposals(db,owner)});
+  }
+  if(request.method!=='POST'||request.headers.get('Origin')!==url.origin)
+    return json({erro:'Operação indisponível.'},403);
+  const body=await bodyJson(request,8192);
+  if(body?.acao!==undefined)return proposalConversation(db,body,username,owner);
+  if(body?.status!==undefined){
+    const status=choice(body,'status',['aceita','recusada']);
+    if(!Number.isSafeInteger(body.id)||body.id<1)throw new Invalid('Proposta inválida.');
+    const updated=await db.prepare(`
+      UPDATE proposals SET status=? WHERE id=? AND recipient=? AND status='pendente'
+        AND EXISTS(SELECT 1 FROM listings WHERE id=listing_id)
+      RETURNING id
+    `).bind(status,body.id,owner).first();
+    return updated?json(updated):json({erro:'Esta proposta não está disponível para decisão.'},409);
+  }
+  if(!Number.isSafeInteger(body?.listingId)||body.listingId<1||!Number.isSafeInteger(body.amount)||body.amount<1||body.amount>100000000)
+    throw new Invalid('Informe um valor entre R$ 0,01 e R$ 1.000.000.');
+  const deadline=text(body,'deadline',120);
+  const message=text(body,'message',1600,10);
+  const created=await db.prepare(`
+    INSERT INTO proposals (listing_id,title,recipient,sender,amount,deadline,message)
+    SELECT id,json_extract(details,'$.titulo'),owner_key,?,?,?,?
+    FROM listings WHERE id=? AND kind='pedidos' AND owner_key<>?
+      AND EXISTS(SELECT 1 FROM accounts WHERE owner_key=listings.owner_key)
+    ON CONFLICT(listing_id,sender) DO NOTHING RETURNING id
+  `).bind(username,body.amount,deadline,message,body.listingId,owner).first();
+  return created?json(created,201):json({erro:'Este pedido não aceita uma nova proposta desta conta.'},409);
 }
 
 async function api(request, env, url) {
@@ -224,16 +306,18 @@ async function api(request, env, url) {
 
   let token = ownerCookie(request);
   const session=request.headers.get('Cookie')?.match(/(?:^|;\s*)deskdev_session=([a-f0-9]{32})(?:;|$)/)?.[1];
+  if(pathname==='/api/propostas')return proposals(request,db,url,session);
   if(pathname.startsWith('/api/conta/'))return account(request,db,url,session);
   if (pathname === '/api/publicacoes' && method === 'GET') {
     const fresh = !token;
     if (fresh) token = crypto.randomUUID().replaceAll('-', '');
     const {owner,username,hasAvatar=false} = await identity(db,token,session);
-    const {results} = await db.prepare("SELECT id, kind, owner_key, json_remove(details, '$.foto') AS details, json_type(details,'$.foto') IS NOT NULL AS has_photo, created_at FROM listings ORDER BY id DESC").all();
+    const {results} = await db.prepare("SELECT id, kind, owner_key, json_remove(details, '$.foto') AS details, json_type(details,'$.foto') IS NOT NULL AS has_photo, EXISTS(SELECT 1 FROM accounts WHERE owner_key=listings.owner_key) AS accepts_proposals, created_at FROM listings ORDER BY id DESC").all();
     const groups = {pedidos: [], servicos: []};
     for (const row of results) groups[row.kind].push(listing(row, owner));
     const secure = url.protocol === 'https:' ? '; Secure' : '';
-    return json({...groups,username,hasAvatar}, 200, fresh ? {'Set-Cookie': 'deskdev_owner=' + token + '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax' + secure} : {});
+    const propostasNaoLidas=username?await countUnreadProposals(db,owner):0;
+    return json({...groups,username,hasAvatar,propostasNaoLidas}, 200, fresh ? {'Set-Cookie': 'deskdev_owner=' + token + '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax' + secure} : {});
   }
 
   const match = pathname.match(/^\/api\/(pedidos|servicos)(?:\/(\d+)(\/(?:contato|foto))?)?$/);

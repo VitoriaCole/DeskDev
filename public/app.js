@@ -35,7 +35,7 @@
   function load(){try{return JSON.parse(localStorage.getItem(KEY))||{};}catch(e){return {};}}
   var prefs=load();
   var store={
-    accent: ACCENTS.some(function(a){return a.id===prefs.accent;}) ? prefs.accent : 'vermelho',
+    accent: ACCENTS.some(function(a){return a.id===prefs.accent;}) ? prefs.accent : 'violeta',
     theme: ['light','dark'].includes(prefs.theme) ? prefs.theme : null,
     saved: Array.isArray(prefs.saved) ? prefs.saved : [],
     pedidos: [],
@@ -252,6 +252,14 @@
     var save=el('button',{class:'btn','data-save':p.id,type:'button','aria-pressed':String(isSaved(p.id))},[icon('bm'),el('span',{class:'lbl',text:isSaved(p.id)?'Salva':'Salvar'})]);
     save.addEventListener('click',function(){toggleSave(p.id);});
     var acts=[revealBtn(contact,'pedidos',p.id),save];
+    if(p.acceptsProposals&&!p.mine){
+      const offer=el('button',{class:'btn',type:'button',text:'Enviar proposta'});
+      offer.onclick=function(){
+        if(accountName)openProposals(p);
+        else{setAccountMode(false);accountDialog.showModal();$('#account-message').textContent='Entre para enviar uma proposta.';}
+      };
+      acts.push(offer);
+    }
     if(p.mine){
       var close=el('button',{class:'btn',type:'button',text:'Encerrar pedido'});
       close.addEventListener('click',function(){closePedido(p.id,close);});
@@ -370,9 +378,11 @@
       contact
     ]);
   }
+  let linkedService=null;
   function renderDevs(){
     var q=$('#d-q').value.trim(),s=$('#d-serv').value;
     var list=allServicos().filter(function(o){
+      if(linkedService&&o.id!==linkedService)return false;
       if(s&&o.servico!==s)return false;
       if(!q)return true;
       var hay=norm([o.nome,o.titulo,o.descricao,o.servico,(o.stack||[]).join(' ')].join(' '));
@@ -395,7 +405,27 @@
     box.append(wrap);
   }
 
-  function renderAll(){renderPedidos();renderMine();renderMini();renderDevs();renderMyAds();}
+
+  function directoryLink(directory, params){
+    const query=new URLSearchParams(params).toString();
+    return '#'+directory+(query?'?'+query:'');
+  }
+
+  function renderHomeProjects(){
+    const list=$('#home-project-list'), status=$('#home-project-status');
+    const projects=allPedidos().slice(0,6);
+    status.textContent=projects.length?'':'Ainda não há trabalhos abertos.';
+    status.hidden=Boolean(projects.length);
+    list.hidden=!projects.length;
+    list.replaceChildren(...projects.map(p=>el('li',{},[
+      el('a',{class:'home-project',href:directoryLink('dev',{pedido:p.id})},[
+        el('p',{class:'home-project-category',text:p.servico}),
+        el('h3',{text:p.titulo}),
+        el('p',{text:p.local+' · '+p.orcamento})
+      ])
+    ])));
+  }
+  function renderAll(){renderPedidos();renderMine();renderMini();renderDevs();renderMyAds();renderHomeProjects();renderGlobalSearch();}
 
   /* ---------- conexão e formulários ---------- */
   var loaded=false,pending=0,revision=0,refreshing=false;
@@ -589,6 +619,127 @@
     }catch(error){$('#account-message').textContent=error.message;}
     finally{submit.disabled=false;}
   });
+  const proposalsDialog=$('#proposals-dialog'), proposalForm=$('#proposal-form');
+  const proposalStatus=$('#proposals-status'), proposalList=$('#proposals-list');
+  let selectedJob=null, proposalLoad=0;
+  const statusLabels={pendente:'Pendente',aceita:'Aceita',recusada:'Recusada',encerrada:'Pedido encerrado'};
+  function postProposal(data){
+    return api('/propostas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  }
+  function syncProposalCount(count){
+    $('#open-proposals').textContent=count?'Propostas ('+count+')':'Propostas';
+    const badge=$('#nav-unread');
+    badge.hidden=!count;
+    badge.textContent=count?String(count):'';
+    const profile=$('#account-btn');
+    if(count)profile.setAttribute('aria-label','Meu perfil, '+count+' avisos de propostas');
+    else profile.removeAttribute('aria-label');
+  }
+
+  function conversation(proposal){
+    const label=el('summary',{text:proposal.unread?'Conversa · '+proposal.unread+' novo(s)':'Conversa'});
+    const status=el('p',{role:'status'});
+    const thread=el('ol',{class:'proposal-thread','aria-label':'Histórico da conversa'});
+    const field=el('textarea',{maxlength:1600,required:true,placeholder:'Escreva sua mensagem'});
+    const send=el('button',{class:'btn btn-sm',type:'submit',text:'Enviar mensagem'});
+    const form=el('form',{},[el('label',{},['Mensagem',field]),send]);
+    const panel=el('details',{class:'proposal-conversation'},[label,status,thread,form]);
+    let lastMessage='', submission;
+
+    async function refreshThread(){
+      const data=await postProposal({id:proposal.id,acao:'conversa'});
+      const labels={nova:'Proposta recebida',aceita:'Proposta aceita',recusada:'Proposta recusada'};
+      thread.replaceChildren(...data.eventos.map(event=>el('li',{},[
+        el('strong',{text:event.kind==='mensagem'?(event.mine?'Você':'Outra parte'):labels[event.kind]}),
+        event.body?el('p',{text:event.body}):null
+      ])));
+      label.textContent='Conversa';
+      syncProposalCount(data.naoLidas);
+    }
+    panel.addEventListener('toggle',async function(){
+      if(!panel.open)return;
+      try{await refreshThread();status.textContent='';}
+      catch(error){status.textContent=error.message;}
+    });
+    form.onsubmit=async function(event){
+      event.preventDefault();
+      if(send.disabled)return;
+      send.disabled=true;
+      try{
+        const message=field.value;
+        if(message!==lastMessage){lastMessage=message;submission=crypto.randomUUID();}
+        await postProposal({id:proposal.id,acao:'mensagem',mensagem:message,submission});
+        lastMessage='';
+        field.value='';
+        status.textContent='Mensagem enviada.';
+        await refreshThread();
+      }catch(error){status.textContent=error.message;}
+      finally{send.disabled=false;}
+    };
+    return panel;
+  }
+  async function loadProposals(){
+    const load=++proposalLoad;
+    proposalStatus.textContent='Carregando propostas…';
+    try{
+      const data=await api('/propostas');
+      if(load!==proposalLoad)return;
+      syncProposalCount(data.naoLidas);
+      proposalList.replaceChildren();
+      for(const received of [true,false]){
+        const stack=el('section',{},[el('h3',{text:received?'Recebidas':'Enviadas'})]);
+        const items=data.propostas.filter(p=>Boolean(p.received)===received);
+        if(!items.length)stack.append(el('p',{text:'Nenhuma proposta.'}));
+        for(const p of items){
+          const card=el('article',{class:'proposal-card'},[
+            el('h4',{text:p.title}),
+            el('p',{text:statusLabels[p.status]+' · '+new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(p.amount/100)+' · '+p.deadline}),
+            received?el('p',{text:'Enviada por @'+p.sender}):null,
+            el('p',{text:p.message})
+          ]);
+          if(received&&p.status==='pendente'){
+            for(const [status,label] of [['aceita','Aceitar'],['recusada','Recusar']]){
+              const button=el('button',{class:'btn btn-sm',type:'button',text:label});
+              button.onclick=async function(){
+                card.querySelectorAll('button').forEach(item=>item.disabled=true);
+                try{await postProposal({id:p.id,status});await loadProposals();}
+                catch(error){proposalStatus.textContent=error.message;card.querySelectorAll('button').forEach(item=>item.disabled=false);}
+              };
+              card.append(button);
+            }
+          }
+          card.append(conversation(p));
+          stack.append(card);
+        }
+        proposalList.append(stack);
+      }
+      proposalStatus.textContent='';
+    }catch(error){if(load===proposalLoad)proposalStatus.textContent=error.message;}
+  }
+  function openProposals(job){
+    selectedJob=job||null;
+    proposalForm.reset();
+    proposalForm.hidden=!job;
+    proposalList.hidden=Boolean(job);
+    proposalStatus.textContent='';
+    if(job)$('#proposal-job').textContent=job.titulo;
+    proposalsDialog.showModal();
+    if(!job)loadProposals();
+  }
+  $('#open-proposals').onclick=function(){profileDialog.close();openProposals();};
+  proposalForm.onsubmit=async function(event){
+    event.preventDefault();
+    const button=$('button[type=submit]',proposalForm);
+    if(button.disabled||!selectedJob)return;
+    const fields=new FormData(proposalForm);
+    const listingId=selectedJob.id;
+    button.disabled=true;
+    try{
+      await postProposal({listingId,amount:Math.round(Number(fields.get('amount'))*100),deadline:fields.get('deadline'),message:fields.get('message')});
+      proposalsDialog.close();toast('Proposta enviada.');
+    }catch(error){proposalStatus.textContent=error.message;}
+    finally{button.disabled=false;}
+  };
   async function refresh(){
     if(refreshing||pending)return;
     refreshing=true;
@@ -596,14 +747,22 @@
     try{
       var data=await api('/publicacoes');
       if(pending||before!==revision)return;
+      searchFailed=false;
       var changed=JSON.stringify([store.pedidos,store.servicos])!==JSON.stringify([data.pedidos,data.servicos]);
       store.pedidos=data.pedidos;
       store.servicos=data.servicos;
-      if(!loaded||changed){detailFor=undefined;renderAll();}
+      if(!loaded||changed){detailFor=undefined;loaded=true;renderAll();}
       syncAccount(data.username,data.hasAvatar);
+      syncProposalCount(data.propostasNaoLidas);
       loaded=true;
+      showLinkedJob();
       $('#connection').hidden=true;
     }catch(error){
+      if(!loaded){
+        searchFailed=true;
+        renderGlobalSearch();
+        $('#home-project-status').textContent='Não foi possível carregar os trabalhos agora.';
+      }
       $('#connection-msg').textContent=error.message;
       $('#retry').hidden=false;
       $('#connection').hidden=false;
@@ -654,7 +813,7 @@
   /* ---------- tema e cor ---------- */
   var root=document.documentElement;
   function effectiveTheme(){return root.dataset.theme||(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}
-  function syncThemeIcon(){var dark=effectiveTheme()==='dark';$('#ic-sun').hidden=!dark;$('#ic-moon').hidden=dark;}
+  function syncThemeIcon(){var dark=effectiveTheme()==='dark';$('#ic-sun').hidden=!dark;$('#ic-moon').hidden=dark;$('#theme-btn').setAttribute('aria-pressed',String(dark));}
   function applyPrefs(){
     root.dataset.accent=store.accent;
     if(store.theme)root.dataset.theme=store.theme;else delete root.dataset.theme;
@@ -662,6 +821,7 @@
   }
   $('#theme-btn').addEventListener('click',function(){store.theme=effectiveTheme()==='dark'?'light':'dark';persist();applyPrefs();});
   try{window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',syncThemeIcon);}catch(e){}
+  $('#open-settings').onclick=function(){$('#settings-dialog').showModal();};
   ACCENTS.forEach(function(a){
     var inp=el('input',{type:'radio',name:'accent',value:a.id,'aria-label':a.nome});
     inp.checked=a.id===store.accent;
@@ -670,14 +830,109 @@
     $('#swatches').append(el('label',{title:a.nome},[inp,dot]));
   });
 
+  /* ---------- pesquisa geral ---------- */
+  const searchTypes=['todos','trabalhos','pessoas','empresas','sites'];
+  const searchTerm=$('#global-term'), searchType=$('#global-type');
+  const searchRow=$('.global-search-row'), homeSearchSlot=$('.home-layout'), resultsSearchSlot=$('#results-search-slot');
+  let activeSearch=null, searchFailed=false, searchLimit=24;
+
+  function publicPortfolio(value){
+    if(!value)return null;
+    try{
+      const link=new URL(value);
+      return link.protocol==='https:'&&!link.username&&!link.password?link:null;
+    }catch{return null;}
+  }
+
+  function searchEntries(type){
+    const work=()=>allPedidos().map(p=>({
+      href:directoryLink('dev',{pedido:p.id}), type:'Trabalho', title:p.titulo,
+      summary:[p.servico,p.local,p.orcamento].join(' · '),
+      keywords:[p.tipoNegocio,p.descricao,p.prazo], ts:p.ts
+    }));
+    const companies=()=>allPedidos().map(p=>({
+      href:directoryLink('dev',{pedido:p.id}), type:'Empresa', title:p.tipoNegocio,
+      summary:[p.local,p.titulo].join(' · '), keywords:[p.servico,p.descricao], ts:p.ts
+    }));
+    const people=()=>allServicos().map(p=>({
+      href:directoryLink('empresa-devs',{anuncio:p.id}), type:'Dev', title:p.nome,
+      summary:[p.servico,p.titulo].join(' · '), keywords:[p.descricao,...(p.stack||[])], ts:p.ts
+    }));
+    const sites=()=>allServicos().flatMap(p=>{
+      const link=publicPortfolio(p.portfolio);
+      return link?[{href:link.href,external:true,type:'Portfólio',title:p.nome+' · '+link.hostname,
+        summary:p.titulo,keywords:[link.href,p.servico,...(p.stack||[])],ts:p.ts}]:[];
+    });
+    if(type==='trabalhos')return work();
+    if(type==='empresas')return companies();
+    if(type==='pessoas')return people();
+    if(type==='sites')return sites();
+    return [...work(),...people(),...companies(),...sites()];
+  }
+
+  function renderGlobalSearch(){
+    if(!activeSearch)return;
+    const results=$('#global-results-list'), status=$('#global-results-status'), more=$('#global-more');
+    results.replaceChildren();
+    more.hidden=true;
+    $('#global-retry').hidden=loaded||!searchFailed;
+    if(!loaded){
+      status.textContent=searchFailed?'Não foi possível carregar a pesquisa.':'Carregando publicações…';
+      return;
+    }
+    const {q,type}=activeSearch;
+    const words=norm(q).split(/\s+/).filter(Boolean);
+    const matches=searchEntries(type).filter(item=>{
+      const text=norm([item.title,item.summary,...item.keywords].join(' '));
+      return words.every(word=>text.includes(word));
+    }).sort((a,b)=>b.ts-a.ts);
+    status.textContent=matches.length
+      ? matches.length+(matches.length===1?' resultado':' resultados')+(q?' para “'+q+'”':'')+'.'
+      : 'Nenhum resultado. Tente outra palavra ou tipo de busca.';
+    more.hidden=matches.length<=searchLimit;
+    for(const item of matches.slice(0,searchLimit)){
+      const link=el('a',{class:'home-project',href:item.href},[
+        el('p',{class:'home-project-category',text:item.type}),
+        el('h3',{text:item.title}),
+        el('p',{text:item.summary})
+      ]);
+      if(item.external){link.target='_blank';link.rel='noopener noreferrer';}
+      results.append(el('li',{},[link]));
+    }
+  }
+
+  function submitSearch(){
+    go(directoryLink('pesquisa',{q:searchTerm.value.trim(),tipo:searchType.value}).slice(1));
+  }
+  $('#global-search').onsubmit=function(event){event.preventDefault();submitSearch();};
+  searchType.onchange=function(){if(activeSearch)submitSearch();};
+  $('#global-retry').onclick=refresh;
+  $('#global-more').onclick=function(){
+    const firstNew=searchLimit;
+    searchLimit+=24;renderGlobalSearch();
+    $('#global-results-list').children[firstNew]?.querySelector('a').focus();
+  };
+
   /* ---------- abas e rotas por hash ---------- */
   var ROUTES={'empresa':{tab:'empresa',sub:'publicar'},'empresa-devs':{tab:'empresa',sub:'devs'},'dev':{tab:'dev',sub:'vagas'},'dev-servicos':{tab:'dev',sub:'anunciar'}};
   function setSel(b,on){b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;}
   function route(moveFocus){
-    const key=location.hash.slice(1);
+    const [key,query='']=location.hash.slice(1).split('?');
+    const params=new URLSearchParams(query);
     const current=Object.hasOwn(ROUTES,key)?ROUTES[key]:null;
-    const area=current?.tab||'inicio';
-    $('#inicio').hidden=Boolean(current);
+    const searching=key==='pesquisa';
+    const area=searching?'pesquisa':current?.tab||'inicio';
+    $('#inicio').hidden=Boolean(current)||searching;
+    $('#global-results').hidden=!searching;
+    const searchSlot=searching?resultsSearchSlot:homeSearchSlot;
+    if(searchRow.parentElement!==searchSlot)searchSlot.append(searchRow);
+    const type=params.get('tipo');
+    activeSearch=searching?{q:(params.get('q')||'').trim().slice(0,120),type:searchTypes.includes(type)?type:'todos'}:null;
+    if(activeSearch){
+      searchTerm.value=activeSearch.q;
+      searchType.value=activeSearch.type;
+      searchLimit=24;renderGlobalSearch();
+    }
     $('#panels').hidden=!current;
     for(const link of $$('.site-nav a')){
       if(link.dataset.area===area)link.setAttribute('aria-current','page');
@@ -690,11 +945,45 @@
       setSel($('#sub-'+sub),active);
       $('#view-'+sub).hidden=!active;
     });
-    document.title=current?$('#sub-'+current.sub).textContent+' · DeskDev':'DeskDev';
+    applyDirectoryLink(key,params);
+    document.title=searching?'Resultados da busca · DeskDev':current?$('#sub-'+current.sub).textContent+' · DeskDev':'DeskDev';
     if(moveFocus){
-      const target=current?$('#sub-'+current.sub):$('#home-title');
+      const target=searching?$('#global-results-title'):current?$('#sub-'+current.sub):$('#home-title');
       target.focus({preventScroll:true});
       window.scrollTo({top:0,behavior:'instant'});
+    }
+    showLinkedJob();
+  }
+  const linkedFilters=new Set();
+  let linkedJob=null;
+  function applyDirectoryLink(key,params){
+    linkedJob=null;
+    if(key!=='dev'&&key!=='empresa-devs')return;
+    const search=params.get('q')||'', service=params.get('servico')||'';
+    const job=key==='dev'?Number(params.get('pedido')):0;
+    const ad=key==='empresa-devs'?Number(params.get('anuncio')):0;
+    const hasFilter=Boolean(search||service||job||ad);
+    if(!hasFilter&&!linkedFilters.delete(key))return;
+    if(hasFilter)linkedFilters.add(key);
+    const category=SERVICOS.includes(service)?service:'';
+    if(key==='dev'){
+      clearFilters();
+      $('#board').dataset.view='list';
+      $('#f-q').value=search.slice(0,100);
+      $('#f-serv').value=category;
+      renderPedidos();
+      if(Number.isSafeInteger(job)&&job>0)linkedJob=job;
+    }else{
+      linkedService=Number.isSafeInteger(ad)&&ad>0?ad:null;
+      $('#d-q').value=search.slice(0,100);
+      $('#d-serv').value=category;
+      renderDevs();
+    }
+  }
+  function showLinkedJob(){
+    if(linkedJob&&findPedido(linkedJob)){
+      const id=linkedJob;linkedJob=null;
+      select(id,true);
     }
   }
   $$('[data-go]').forEach(function(b){b.addEventListener('click',function(){go(b.dataset.go);});});
@@ -727,8 +1016,9 @@
   });
   $('#f-clear').addEventListener('click',function(){clearFilters();renderPedidos();});
   $('#search-form').addEventListener('submit',function(e){e.preventDefault();renderPedidos();$('#board').scrollIntoView({behavior:reduced()?'auto':'smooth',block:'start'});});
-  $('#d-q').addEventListener('input',renderDevs);
-  $('#d-serv').addEventListener('change',renderDevs);
+  function editServiceSearch(){linkedService=null;renderDevs();}
+  $('#d-q').addEventListener('input',editServiceSearch);
+  $('#d-serv').addEventListener('change',editServiceSearch);
 
   applyPrefs();
   syncForms();
