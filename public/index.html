@@ -400,7 +400,7 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
 </dialog>
 <header class="hdr">
   <div class="wrap hdr-in">
-    <a class="brand" href="#inicio" id="brand" aria-label="DeskDev — início"><b>Desk<em>Dev</em></b></a>
+    <a class="brand" href="#inicio" id="brand" aria-label="DeskDev — início"><span class="brand-symbol" aria-hidden="true">&lt;/&gt;</span><b>Desk<em>Dev</em></b></a>
     <nav class="nav site-nav" aria-label="Navegação principal">
       <a href="#inicio" data-area="inicio" aria-current="page">Início</a>
       <a href="#empresa" data-area="empresa" id="tab-empresa">Empresas</a>
@@ -425,19 +425,18 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
 <section class="home-screen" id="inicio" aria-labelledby="home-title">
   <div class="wrap home-layout">
     <div class="home-copy">
-      <h1 id="home-title" tabindex="-1">Ache o dev.<br>Ache o trabalho.</h1>
-      <p>Um espaço para empresas encontrarem quem desenvolva seus projetos e para devs encontrarem trabalho.</p>
+      <h1 id="home-title" tabindex="-1">Ache o dev.<br><em>Ache o trabalho.</em></h1>
+      <p>Encontre quem desenvolva seu projeto ou descubra seu próximo trabalho em tecnologia.</p>
     </div>
     <div class="home-paths">
-      <div class="disc" aria-hidden="true"></div>
-      <section class="home-path" aria-labelledby="home-company">
+      <section class="home-path home-company" aria-labelledby="home-company">
         <h2 id="home-company">Sou empresa</h2>
-        <p>Tenho um projeto e preciso de um dev.</p>
+        <p>Publique seu projeto e receba propostas de desenvolvimento.</p>
         <div><a class="btn btn-solid" href="#empresa">Publicar pedido</a><a class="home-link" href="#empresa-devs">Encontrar devs</a></div>
       </section>
       <section class="home-path home-dev" aria-labelledby="home-dev">
         <h2 id="home-dev">Sou dev</h2>
-        <p>Quero encontrar projetos ou oferecer meus serviços.</p>
+        <p>Explore projetos abertos e mostre o que você desenvolve.</p>
         <div><a class="btn btn-solid" href="#dev">Buscar vagas</a><a class="home-link" href="#dev-servicos">Anunciar serviço</a></div>
       </section>
     </div>
@@ -445,7 +444,7 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
   <section class="wrap home-recent" aria-labelledby="home-recent-title">
     <div class="home-section-head">
       <h2 id="home-recent-title">Trabalhos disponíveis</h2>
-      <a href="#dev">Ver todas as vagas</a>
+      <a href="#pesquisa?tipo=trabalhos">Ver todas as vagas</a>
     </div>
   <div id="home-search-slot" class="home-search-slot">
     <div class="global-search-row">
@@ -453,7 +452,7 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
         <div class="global-keywords">
           <span class="search-symbol" aria-hidden="true"></span>
           <label class="sr" for="global-term">Palavra-chave</label>
-          <input id="global-term" name="q" type="search" maxlength="120" placeholder="Digite nome, projeto ou tecnologia">
+          <input id="global-term" name="q" type="search" maxlength="120" placeholder="Busque projeto, pessoa ou tecnologia">
           <button id="global-clear" class="search-clear" type="button" aria-label="Limpar palavra-chave" hidden>×</button>
         </div>
         <label class="sr" for="global-type">Filtrar por tipo</label>
