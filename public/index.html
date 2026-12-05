@@ -406,8 +406,8 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
       <a href="#empresa" data-area="empresa" id="tab-empresa">Empresas</a>
       <a href="#dev" data-area="dev" id="tab-dev">Devs</a>
     </nav>
-    <div class="tools"><button id="account-btn" class="btn btn-sm" type="button"><img id="nav-avatar" class="avatar" alt="" hidden><span id="account-label">Entrar</span><span id="nav-unread" class="nav-unread" hidden></span></button><button id="signup-btn" class="btn btn-sm btn-solid" type="button">Criar conta</button>
-      <button class="btn btn-sm" id="open-settings" type="button">Configurações</button>
+    <div class="tools"><button id="account-btn" class="btn btn-sm" type="button"><img id="nav-avatar" class="avatar" alt="" hidden><span id="account-label">Entrar</span><span id="nav-unread" class="nav-unread" hidden></span></button><button id="signup-btn" class="btn btn-sm btn-solid btn-liquid" type="button">Criar conta</button>
+      <button class="btn btn-sm btn-metal" id="open-settings" type="button">Configurações</button>
 
     </div>
   </div>
@@ -429,15 +429,27 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
       <p>Encontre quem desenvolva seu projeto ou descubra seu próximo trabalho em tecnologia.</p>
     </div>
     <div class="home-paths">
+      <div class="home-scene" aria-hidden="true">
+        <div class="disc"></div>
+        <div class="scene-stage">
+          <div class="scene-back"></div>
+          <div class="scene-editor">
+            <div class="scene-topbar"><i></i><i></i><i></i></div>
+            <div class="scene-code"><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <span class="scene-symbol">&lt;/&gt;</span>
+        </div>
+        <span class="scene-note">feito de dev para devs</span>
+      </div>
       <section class="home-path home-company" aria-labelledby="home-company">
         <h2 id="home-company">Sou empresa</h2>
         <p>Publique seu projeto e receba propostas de desenvolvimento.</p>
-        <div><a class="btn btn-solid" href="#empresa">Publicar pedido</a><a class="home-link" href="#empresa-devs">Encontrar devs</a></div>
+        <div><a class="btn btn-solid btn-liquid" href="#empresa">Publicar pedido</a><a class="home-link" href="#empresa-devs">Encontrar devs</a></div>
       </section>
       <section class="home-path home-dev" aria-labelledby="home-dev">
         <h2 id="home-dev">Sou dev</h2>
         <p>Explore projetos abertos e mostre o que você desenvolve.</p>
-        <div><a class="btn btn-solid" href="#dev">Buscar vagas</a><a class="home-link" href="#dev-servicos">Anunciar serviço</a></div>
+        <div><a class="btn btn-solid btn-liquid" href="#dev">Buscar vagas</a><a class="home-link" href="#dev-servicos">Anunciar serviço</a></div>
       </section>
     </div>
   </div>
@@ -463,7 +475,7 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
           <option value="empresas">Empresas e recrutadores</option>
           <option value="sites">Sites e portfólios</option>
         </select>
-        <button type="submit" class="btn btn-solid">Buscar</button>
+        <button type="submit" class="btn btn-solid btn-metal">Buscar</button>
       </form>
     </div>
   </div>
