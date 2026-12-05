@@ -1066,6 +1066,87 @@
   };
   splineDialog.addEventListener('close',function(){splineFrame.removeAttribute('src');});
 
+  const wave=$('#home-wave'), waveToggle=$('#home-wave-toggle');
+  const waveContext=wave.getContext('2d');
+  if(waveContext&&'ResizeObserver' in window&&'IntersectionObserver' in window){
+    const waveMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+    let waveVisible=false, wavePaused=false, waveFrame=0, waveLastTime=0, wavePhase=0;
+    let waveWidth=0, waveHeight=0;
+
+    function drawWave(){
+      waveContext.clearRect(0,0,waveWidth,waveHeight);
+      const hue=253+35*Math.sin(wavePhase*.94);
+      const ribbons=waveWidth<640?14:23;
+      const horizon=waveWidth<640?.32:.37;
+      for(let row=0;row<ribbons;row++){
+        const depth=row/(ribbons-1);
+        const perspective=.73+depth*.52;
+        const color=waveContext.createLinearGradient(waveWidth*.1,0,waveWidth,0);
+        color.addColorStop(0,'transparent');
+        color.addColorStop(.43,'hsla('+hue+',88%,64%,'+(.16+depth*.24)+')');
+        color.addColorStop(.72,'hsla('+hue+',92%,74%,'+(.32+depth*.34)+')');
+        color.addColorStop(1,'hsla('+(hue+32)+',87%,65%,.19)');
+        waveContext.strokeStyle=color;
+        waveContext.lineWidth=.65+depth*.55;
+        waveContext.beginPath();
+        for(let column=0;column<=72;column++){
+          const across=column/72;
+          const amplitude=.48+.52*Math.sin(across*Math.PI);
+          const swell=Math.sin(across*8.6-depth*3.7-wavePhase)*.14;
+          const ripple=Math.sin(across*14.2+depth*2.5+wavePhase*.61)*.036;
+          const x=waveWidth*(.53+(across-.5)*1.33*perspective+depth*.13);
+          const y=waveHeight*(horizon+depth*.35-(across-.5)*.27+(swell+ripple)*amplitude*perspective);
+          if(column===0)waveContext.moveTo(x,y);
+          else waveContext.lineTo(x,y);
+        }
+        waveContext.stroke();
+      }
+    }
+
+    function animateWave(now){
+      const elapsed=now-waveLastTime;
+      if(elapsed>=32){
+        wavePhase+=Math.min(elapsed,65)*.00065;
+        waveLastTime=now;
+        drawWave();
+      }
+      waveFrame=requestAnimationFrame(animateWave);
+    }
+    function syncWave(){
+      const animate=waveVisible&&!document.hidden&&!wavePaused&&!waveMotion.matches;
+      if(animate&&!waveFrame){
+        waveLastTime=performance.now();
+        waveFrame=requestAnimationFrame(animateWave);
+      }else if(!animate&&waveFrame){
+        cancelAnimationFrame(waveFrame);
+        waveFrame=0;
+      }
+    }
+    new ResizeObserver(function([entry]){
+      const {width,height}=entry.contentRect;
+      if(!width||!height)return;
+      waveWidth=width;
+      waveHeight=height;
+      const scale=Math.min(window.devicePixelRatio||1,1.5);
+      wave.width=Math.round(width*scale);
+      wave.height=Math.round(height*scale);
+      waveContext.setTransform(scale,0,0,scale,0,0);
+      drawWave();
+    }).observe(wave);
+    new IntersectionObserver(function([entry]){
+      waveVisible=entry.isIntersecting;
+      syncWave();
+    }).observe(wave);
+    waveToggle.hidden=false;
+    waveToggle.addEventListener('click',function(){
+      wavePaused=!wavePaused;
+      waveToggle.textContent=wavePaused?'Retomar animação':'Pausar animação';
+      syncWave();
+    });
+    waveMotion.addEventListener?.('change',syncWave);
+    document.addEventListener('visibilitychange',syncWave);
+  }
+
   const springCursor=$('#cursor-spring');
   const cursorMotion=window.matchMedia('(any-hover:hover) and (any-pointer:fine) and (prefers-reduced-motion:no-preference)');
   let cursorFrame=0, cursorTime=0, cursorX=0, cursorY=0, targetX=0, targetY=0, speedX=0, speedY=0;
