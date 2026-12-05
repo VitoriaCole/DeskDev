@@ -438,6 +438,14 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
       <p class="home-kicker">Balcão de trabalhos para quem programa</p>
       <h1 id="home-title" tabindex="-1">Ache o dev.<br><em>Ache o trabalho.</em></h1>
       <p class="home-description">Publique um projeto, encontre devs ou busque seu próximo trabalho em tecnologia.</p>
+      <div class="home-robot">
+        <iframe class="home-robot-frame" src="/index.html?visual=spline" title="Prévia do robô 3D"
+          loading="lazy" sandbox="allow-scripts" referrerpolicy="no-referrer" tabindex="-1" aria-hidden="true"></iframe>
+        <div class="home-visual-controls">
+          <button class="btn btn-sm" id="open-spline" type="button" aria-haspopup="dialog">Explorar robô em 3D</button>
+          <button class="btn btn-sm home-wave-toggle" id="home-wave-toggle" type="button" hidden>Animar fundo</button>
+        </div>
+      </div>
     </div>
     <div class="home-paths">
       <div class="disc" aria-hidden="true"></div>
@@ -453,10 +461,8 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
         <p>Explore projetos abertos e mostre o que você desenvolve.</p>
         <div><a class="btn btn-solid btn-liquid" href="#dev">Buscar vagas</a><a class="home-link" href="#dev-servicos">Anunciar serviço</a></div>
       </section>
-      <button class="btn btn-sm scene-open" id="open-spline" type="button">Ver em 3D</button>
     </div>
   </div>
-  <button class="home-wave-toggle" id="home-wave-toggle" type="button" hidden>Pausar animação</button>
   </div>
   <section class="wrap home-recent" aria-labelledby="home-recent-title">
     <div class="home-section-head">

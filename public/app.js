@@ -38,11 +38,12 @@
     accent: ACCENTS.some(function(a){return a.id===prefs.accent;}) ? prefs.accent : 'violeta',
     theme: ['light','dark'].includes(prefs.theme) ? prefs.theme : null,
     saved: Array.isArray(prefs.saved) ? prefs.saved : [],
+    backgroundMotion: typeof prefs.backgroundMotion==='boolean' ? prefs.backgroundMotion : null,
     pedidos: [],
     servicos: []
   };
   function persist(){
-    try{localStorage.setItem(KEY,JSON.stringify({accent:store.accent,theme:store.theme,saved:store.saved}));}catch(e){}
+    try{localStorage.setItem(KEY,JSON.stringify({accent:store.accent,theme:store.theme,saved:store.saved,backgroundMotion:store.backgroundMotion}));}catch(e){}
   }
   function allPedidos(){return store.pedidos;}
   function allServicos(){return store.servicos;}
@@ -1070,7 +1071,7 @@
   const waveContext=wave.getContext('2d');
   if(waveContext&&'ResizeObserver' in window&&'IntersectionObserver' in window){
     const waveMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
-    let waveVisible=false, wavePaused=false, waveFrame=0, waveLastTime=0, wavePhase=0;
+    let waveVisible=false, waveFrame=0, waveLastTime=0, wavePhase=0;
     let waveWidth=0, waveHeight=0;
 
     function drawWave(){
@@ -1083,8 +1084,8 @@
         const perspective=.73+depth*.52;
         const color=waveContext.createLinearGradient(waveWidth*.1,0,waveWidth,0);
         color.addColorStop(0,'transparent');
-        color.addColorStop(.43,'hsla('+hue+',88%,64%,'+(.16+depth*.24)+')');
-        color.addColorStop(.72,'hsla('+hue+',92%,74%,'+(.32+depth*.34)+')');
+        color.addColorStop(.43,'hsla('+hue+',88%,64%,'+(.20+depth*.27)+')');
+        color.addColorStop(.72,'hsla('+hue+',92%,69%,'+(.39+depth*.35)+')');
         color.addColorStop(1,'hsla('+(hue+32)+',87%,65%,.19)');
         waveContext.strokeStyle=color;
         waveContext.lineWidth=.65+depth*.55;
@@ -1092,7 +1093,7 @@
         for(let column=0;column<=72;column++){
           const across=column/72;
           const amplitude=.48+.52*Math.sin(across*Math.PI);
-          const swell=Math.sin(across*8.6-depth*3.7-wavePhase)*.14;
+          const swell=Math.sin(across*8.6-depth*3.7-wavePhase)*.18;
           const ripple=Math.sin(across*14.2+depth*2.5+wavePhase*.61)*.036;
           const x=waveWidth*(.53+(across-.5)*1.33*perspective+depth*.13);
           const y=waveHeight*(horizon+depth*.35-(across-.5)*.27+(swell+ripple)*amplitude*perspective);
@@ -1106,14 +1107,19 @@
     function animateWave(now){
       const elapsed=now-waveLastTime;
       if(elapsed>=32){
-        wavePhase+=Math.min(elapsed,65)*.00065;
+        wavePhase+=Math.min(elapsed,65)*.0011;
         waveLastTime=now;
         drawWave();
       }
       waveFrame=requestAnimationFrame(animateWave);
     }
+    function waveEnabled(){
+      return store.backgroundMotion??!waveMotion.matches;
+    }
     function syncWave(){
-      const animate=waveVisible&&!document.hidden&&!wavePaused&&!waveMotion.matches;
+      const enabled=waveEnabled();
+      waveToggle.textContent=enabled?'Pausar animação':'Animar fundo';
+      const animate=waveVisible&&!document.hidden&&enabled;
       if(animate&&!waveFrame){
         waveLastTime=performance.now();
         waveFrame=requestAnimationFrame(animateWave);
@@ -1139,12 +1145,13 @@
     }).observe(wave);
     waveToggle.hidden=false;
     waveToggle.addEventListener('click',function(){
-      wavePaused=!wavePaused;
-      waveToggle.textContent=wavePaused?'Retomar animação':'Pausar animação';
+      store.backgroundMotion=!waveEnabled();
+      persist();
       syncWave();
     });
     waveMotion.addEventListener?.('change',syncWave);
     document.addEventListener('visibilitychange',syncWave);
+    syncWave();
   }
 
   const springCursor=$('#cursor-spring');
