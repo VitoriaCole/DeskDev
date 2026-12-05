@@ -1066,34 +1066,6 @@
   };
   splineDialog.addEventListener('close',function(){splineFrame.removeAttribute('src');});
 
-  const scene=$('.home-scene');
-  const sceneMotion=window.matchMedia('(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)');
-  let sceneFrame=0;
-  function resetScene(){
-    cancelAnimationFrame(sceneFrame);
-    sceneFrame=0;
-    scene.style.removeProperty('--scene-x');
-    scene.style.removeProperty('--scene-y');
-    scene.style.removeProperty('--scene-tilt-x');
-    scene.style.removeProperty('--scene-tilt-y');
-  }
-  scene.addEventListener('pointermove',function(event){
-    if(!sceneMotion.matches||event.pointerType!=='mouse'||sceneFrame)return;
-    sceneFrame=requestAnimationFrame(function(){
-      sceneFrame=0;
-      const bounds=scene.getBoundingClientRect();
-      if(!bounds.width||!bounds.height)return;
-      const x=Math.max(0,Math.min(1,(event.clientX-bounds.left)/bounds.width));
-      const y=Math.max(0,Math.min(1,(event.clientY-bounds.top)/bounds.height));
-      scene.style.setProperty('--scene-x',(x*100).toFixed(1)+'%');
-      scene.style.setProperty('--scene-y',(y*100).toFixed(1)+'%');
-      scene.style.setProperty('--scene-tilt-x',((.5-y)*14).toFixed(1)+'deg');
-      scene.style.setProperty('--scene-tilt-y',((x-.5)*18).toFixed(1)+'deg');
-    });
-  },{passive:true});
-  scene.addEventListener('pointerleave',resetScene);
-  sceneMotion.addEventListener?.('change',resetScene);
-
   applyPrefs();
   syncForms();
   route(false);
