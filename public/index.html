@@ -1,0 +1,654 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<title>DeskDev</title>
+<meta name="description" content="Encontre vagas e serviços de desenvolvimento para empresas e profissionais.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;500;600;700;800&family=Caveat:wght@600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* Layout: folha editorial com réguas finas. Cabeçalho fixo com as abas, hero com disco de destaque,
+   e o quadro de vagas no formato dos sites de emprego: busca, filtros, lista e painel de detalhe. */
+:root{
+  --bg:#E8E5DE; --paper:#F3F1EC; --paper-2:#DEDAD1;
+  --fg:#121211; --muted:#5F5C55;
+  --rule:#1A1917; --line:#CBC6BB; --field:#9E998D;
+  --acc-light:#DC2A1A; --acc-dark:#FF5B48;
+  --accent:var(--acc-light); --on-accent:#FFFFFF;
+  --accent-ink:color-mix(in srgb,var(--accent) 80%,#000);
+  --accent-soft:color-mix(in srgb,var(--accent) 11%,var(--paper));
+  --ink:#121211; --on-ink:#F3F1EC; --ok:#16794A;
+  --display:'Anton','Arial Narrow','Impact',sans-serif;
+  --font:'Archivo',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --script:'Caveat','Segoe Script','Bradley Hand',cursive;
+  --hdr-h:60px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#141413; --paper:#1C1B19; --paper-2:#292723;
+    --fg:#EDEAE3; --muted:#9C988F;
+    --rule:#5B5851; --line:#2D2B27; --field:#58554D;
+    --accent:var(--acc-dark); --on-accent:#141413; --accent-ink:var(--accent);
+    --ink:#EDEAE3; --on-ink:#141413; --ok:#4FD497;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#141413; --paper:#1C1B19; --paper-2:#292723;
+  --fg:#EDEAE3; --muted:#9C988F;
+  --rule:#5B5851; --line:#2D2B27; --field:#58554D;
+  --accent:var(--acc-dark); --on-accent:#141413; --accent-ink:var(--accent);
+  --ink:#EDEAE3; --on-ink:#141413; --ok:#4FD497;
+  color-scheme:dark;
+}
+:root[data-accent="cobalto"]{--acc-light:#2448E0;--acc-dark:#8EA3FF}
+:root[data-accent="verde"]{--acc-light:#0E7A4F;--acc-dark:#52D6A2}
+:root[data-accent="rosa"]{--acc-light:#C2255C;--acc-dark:#FF86B1}
+:root[data-accent="violeta"]{--acc-light:#6D3FD0;--acc-dark:#B9A0FF}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:400 1rem/1.55 var(--font);margin:0;-webkit-text-size-adjust:100%}
+h1,h2,h3,h4,p,dl,dd,dt,ul,ol,fieldset,legend{margin:0;padding:0}
+ul,ol{list-style:none}
+fieldset{border:0;min-width:0}
+a{color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wrap{max-width:1200px;margin-inline:auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+[hidden]{display:none!important}
+.ic{display:inline-flex}
+.ic svg,svg.i{width:1.1em;height:1.1em;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ---------- cabeçalho ---------- */
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:40}
+.hdr{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;background:var(--bg);border-bottom:1px solid var(--rule)}
+.hdr-in{display:flex;align-items:stretch;gap:0;min-height:var(--hdr-h)}
+.brand{display:flex;align-items:center;gap:14px;padding-right:22px;text-decoration:none}
+.brand b{font:400 1.75rem/1 var(--display);letter-spacing:.01em;text-transform:uppercase}
+.brand b i{font-style:normal;color:var(--accent-ink)}
+.brand small{font:500 .625rem/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.nav{display:flex;align-items:stretch;border-left:1px solid var(--rule)}
+.tab{position:relative;padding:0 22px;border:0;border-right:1px solid var(--rule);background:none;font:600 .75rem/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.tab:hover{color:var(--fg)}
+.tab[aria-selected="true"]{color:var(--fg)}
+.tab[aria-selected="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:4px;background:var(--accent)}
+.tab .n{margin-left:8px;padding:3px 6px;background:var(--fg);color:var(--bg);font-size:.625rem;letter-spacing:.04em}
+.tools{display:flex;align-items:center;gap:18px;margin-left:auto;padding-left:20px}
+.swatches{display:flex;align-items:center;gap:9px}
+.swatches label{position:relative;display:block;cursor:pointer}
+.swatches input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.sw{display:block;width:18px;height:18px;border-radius:50%;background:var(--sw);box-shadow:0 0 0 2px var(--bg),0 0 0 3px var(--field)}
+.swatches input:checked + .sw{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--fg)}
+.swatches input:focus-visible + .sw{outline:2px solid var(--accent);outline-offset:4px}
+.dot-btn{display:grid;place-items:center;width:34px;height:34px;border:0;border-radius:50%;background:var(--ink);color:var(--on-ink)}
+.dot-btn:hover{background:var(--accent);color:var(--on-accent)}
+
+/* ---------- botões ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:13px 20px;border:1px solid var(--rule);border-radius:0;background:none;color:var(--fg);font:600 .75rem/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;text-decoration:none}
+.btn:hover{background:var(--fg);border-color:var(--fg);color:var(--bg)}
+.btn-solid{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn-sm{padding:9px 12px;font-size:.6875rem}
+
+/* ---------- hero ---------- */
+.hero{border-bottom:1px solid var(--rule)}
+.hero-in{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:24px 40px;align-items:center;padding-block:44px 48px}
+.eyebrow{display:flex;align-items:center;gap:12px;margin-bottom:22px;font:500 .6875rem/1.4 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.eyebrow::before{content:"";width:36px;height:1px;background:var(--rule);flex:none}
+h1{font:400 clamp(2.9rem,6.6vw,5.4rem)/.93 var(--display);text-transform:uppercase;letter-spacing:.005em;text-wrap:balance}
+.lede{margin-top:24px;max-width:38ch;font:500 .8125rem/1.95 var(--font);letter-spacing:.14em;text-transform:uppercase}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.stage{position:relative;min-height:440px;min-width:0}
+.disc{position:absolute;right:2%;top:46px;width:min(360px,80%);aspect-ratio:1;border-radius:50%;background:var(--accent)}
+.script{position:absolute;right:0;top:0;z-index:3;font:600 2rem/1 var(--script);transform:rotate(-6deg);white-space:nowrap}
+.script::after{content:"";display:block;width:84%;height:2px;margin:4px 0 0 auto;background:var(--fg);transform:skewX(-24deg)}
+.xh{position:absolute;z-index:3;font:400 1.5rem/1 var(--mono);opacity:.75}
+.tc,.td{position:absolute;z-index:2;display:grid;gap:8px;padding:16px;text-decoration:none}
+.tc{left:0;top:86px;width:min(340px,86%);background:var(--paper);border:1px solid var(--rule)}
+.td{right:0;bottom:4px;width:min(280px,74%);background:var(--ink);color:var(--on-ink)}
+.tc:hover,.td:hover{outline:2px solid var(--fg);outline-offset:3px}
+.tc .mono,.td .mono{font:500 .625rem/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;opacity:.75}
+.tc strong{font:700 1.0625rem/1.25 var(--font)}
+.tc-foot{display:flex;justify-content:space-between;gap:12px;padding-top:10px;border-top:1px solid var(--line);font:600 .6875rem/1.3 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.td strong{font:700 .9375rem/1.3 var(--font)}
+.td .price{font:400 2rem/1 var(--display);letter-spacing:.01em}
+.ticker{border-top:1px solid var(--rule)}
+.ticker .wrap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.ticker .c{display:flex;align-items:baseline;gap:10px;padding:14px 16px;border-left:1px solid var(--rule)}
+.ticker .c:first-child{border-left:0;padding-left:0}
+.ticker b{font:400 1.75rem/1 var(--display)}
+.ticker span{font:500 .6875rem/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+
+/* ---------- painéis ---------- */
+#panels{scroll-margin-top:calc(env(safe-area-inset-top,0px) + var(--hdr-h))}
+.panel{padding-bottom:72px}
+.subtabs{display:flex;flex-wrap:wrap;gap:6px 30px;padding-block:30px 24px}
+.subtab{padding:0 0 6px;border:0;border-bottom:4px solid transparent;background:none;font:400 clamp(1.55rem,3.4vw,2.3rem)/1 var(--display);letter-spacing:.01em;text-transform:uppercase;color:var(--muted)}
+.subtab:hover{color:var(--fg)}
+.subtab[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
+.intro{max-width:60ch;margin-bottom:22px;color:var(--muted)}
+.cols{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:32px;align-items:start}
+.side{display:grid;gap:28px;min-width:0}
+.box{border:1px solid var(--rule);background:var(--paper);min-width:0}
+.box-h{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 14px;padding:14px 18px;border-bottom:1px solid var(--rule)}
+.box-h h3{font:400 1.375rem/1.1 var(--display);letter-spacing:.01em;text-transform:uppercase}
+.box-h a,.box-h .mono{font:500 .6875rem/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase}
+.box-h a{color:var(--accent-ink)}
+.empty{display:grid;gap:8px;justify-items:start;padding:22px 18px;color:var(--muted)}
+.empty code{font:500 .75rem/1.4 var(--mono);color:var(--fg)}
+
+/* formulários */
+.form{display:grid;border:1px solid var(--rule);background:var(--paper)}
+.fs{display:grid;gap:16px;padding:22px 22px 24px;border-bottom:1px solid var(--line);min-width:0}
+.fs>legend,.fs-t{font:500 .6875rem/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:0;float:left;width:100%;margin-bottom:-2px}
+.fs-t b{color:var(--accent-ink);font-weight:600;margin-right:8px}
+.field{display:grid;gap:6px;min-width:0}
+.field>label,.lbl{font-size:.8125rem;font-weight:600}
+.opt{font-weight:400;color:var(--muted)}
+.hint{font-size:.75rem;color:var(--muted)}
+.row2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+input[type=text],input[type=url],input[type=number],input[type=search],select,textarea{width:100%;padding:11px 12px;border:1px solid var(--field);border-radius:0;background:var(--bg);color:var(--fg)}
+textarea{min-height:108px;resize:vertical}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:.85}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{position:relative;display:block}
+.chip input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.chip span{display:block;padding:8px 12px;border:1px solid var(--field);font-size:.8125rem;background:var(--bg);cursor:pointer}
+.chip:hover span{border-color:var(--fg)}
+.chip input:checked + span{background:var(--fg);border-color:var(--fg);color:var(--bg);font-weight:600}
+.chip input:focus-visible + span{outline:2px solid var(--accent);outline-offset:2px}
+.form-foot{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;padding:18px 22px}
+.form-foot .hint{flex:1 1 200px}
+
+/* logos e avatares */
+.logo{display:grid;place-items:center;width:var(--s,48px);height:var(--s,48px);flex:none;font:400 calc(var(--s,48px)*.42)/1 var(--display);letter-spacing:.02em;text-transform:uppercase}
+.lg-a{background:var(--accent);color:var(--on-accent)}
+.lg-b{background:var(--ink);color:var(--on-ink)}
+.lg-c{border:1px solid var(--rule);color:var(--fg);background:var(--bg)}
+.badge{padding:2px 6px;border:1px solid var(--field);font:500 .625rem/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.badge-new{border-color:var(--accent);background:var(--accent);color:var(--on-accent);font-weight:600}
+.badge-mine{border-color:var(--fg);color:var(--fg)}
+.tag{padding:4px 8px;background:var(--paper-2);font:400 .6875rem/1.3 var(--mono)}
+.tag-a{background:var(--accent-soft);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 40%,transparent)}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+
+/* busca e filtros */
+.search{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) auto;border:1px solid var(--rule);background:var(--paper)}
+.search .f{display:flex;align-items:center;gap:10px;min-width:0;padding:0 16px;border-right:1px solid var(--line);color:var(--muted)}
+.search .f:focus-within{box-shadow:inset 0 0 0 2px var(--accent);color:var(--fg)}
+.search input{border:0;background:none;padding:17px 0;width:100%;min-width:0;color:var(--fg)}
+.search input:focus-visible{outline:none}
+.search .btn{border:0;padding-inline:32px}
+.fbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0 18px}
+.pill{appearance:none;-webkit-appearance:none;width:auto;border:1px solid var(--rule);border-radius:999px;background:transparent;padding:8px 14px;font:500 .8125rem/1.2 var(--font);color:var(--fg)}
+.pill:hover{background:var(--paper-2)}
+.pill[aria-pressed="true"]{background:var(--fg);border-color:var(--fg);color:var(--bg)}
+select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%238a867d' stroke-width='1.8'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 13px center;background-size:10px 7px}
+.link-btn{border:0;background:none;padding:6px 4px;font:600 .75rem/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent-ink);text-decoration:underline;text-underline-offset:4px}
+.fbar .end{margin-left:auto}
+.rescount{margin-bottom:12px;font:500 .6875rem/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+
+/* quadro de vagas */
+.board{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:start;border:1px solid var(--rule);background:var(--paper);scroll-margin-top:calc(env(safe-area-inset-top,0px) + var(--hdr-h))}
+.jlist{min-width:0;border-right:1px solid var(--rule)}
+.jitem{position:relative;display:grid;grid-template-columns:48px minmax(0,1fr);gap:14px;padding:16px 56px 16px 18px;border-bottom:1px solid var(--line)}
+.jitem:last-child{border-bottom:0}
+.jitem:hover{background:color-mix(in srgb,var(--paper-2) 55%,var(--paper))}
+.jitem[aria-current="true"]{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+.jitem:focus-within{outline:2px solid var(--accent);outline-offset:-2px}
+.j-main{display:grid;gap:3px;min-width:0}
+.j-title{font:700 1rem/1.3 var(--font);text-wrap:balance}
+.job-link{padding:0;border:0;background:none;text-align:left;font:inherit;color:inherit}
+.job-link::after{content:"";position:absolute;inset:0}
+.job-link:focus-visible{outline:none}
+.jitem:hover .job-link{text-decoration:underline;text-underline-offset:3px}
+.j-co{font-size:.875rem;color:var(--fg)}
+.j-meta{font:500 .6875rem/1.5 var(--mono);letter-spacing:.04em;color:var(--muted)}
+.j-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:4px;font:400 .75rem/1.4 var(--mono);color:var(--muted)}
+.bm{position:absolute;z-index:2;top:12px;right:12px;display:grid;place-items:center;width:34px;height:34px;border:0;background:none;color:var(--muted)}
+.bm:hover{color:var(--accent-ink)}
+.bm[aria-pressed="true"]{color:var(--accent-ink)}
+.bm[aria-pressed="true"] svg,.btn[aria-pressed="true"] .ic svg{fill:currentColor}
+.detail{min-width:0;position:sticky;top:calc(env(safe-area-inset-top,0px) + var(--hdr-h));max-height:calc(100vh - env(safe-area-inset-top,0px) - var(--hdr-h));overflow:auto}
+.d-head{display:grid;gap:18px;padding:24px 28px 22px;border-bottom:1px solid var(--line)}
+.d-id{display:flex;gap:16px;align-items:flex-start}
+.d-title{font:800 clamp(1.35rem,2.4vw,1.75rem)/1.15 var(--font);letter-spacing:-.015em;text-wrap:balance}
+.d-co{margin-top:6px;font-size:.9375rem}
+.d-meta{margin-top:6px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font:500 .6875rem/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.d-meta .st{display:inline-flex;align-items:center;gap:6px;color:var(--fg)}
+.d-meta .st::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.d-act{display:flex;flex-wrap:wrap;gap:8px}
+.back{display:none;align-items:center;gap:8px;padding:8px 0;border:0;background:none;font:600 .75rem/1 var(--mono);letter-spacing:.08em;text-transform:uppercase}
+.contact{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 14px;border:1px dashed var(--field);background:var(--bg)}
+.contact .lbl{font:500 .6875rem/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.contact code{font:500 .875rem/1.4 var(--mono);overflow-wrap:anywhere;user-select:all}
+.d-body{display:grid;gap:26px;padding:24px 28px 30px}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line)}
+.facts>div{padding:12px 14px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-width:0}
+.facts>div:nth-child(3n){border-right:0}
+.facts>div:nth-last-child(-n+3){border-bottom:0}
+.facts dt{margin-bottom:5px;font:500 .625rem/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.facts dd{font-weight:600;font-size:.875rem;overflow-wrap:anywhere}
+.d-sec h4{margin-bottom:10px;font:400 1.125rem/1.1 var(--display);letter-spacing:.01em;text-transform:uppercase}
+.d-sec p{max-width:65ch;overflow-wrap:anywhere}
+.sim{display:grid;gap:0;border:1px solid var(--line)}
+.sim button{display:flex;align-items:center;gap:12px;padding:10px 12px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left}
+.sim li:last-child button{border-bottom:0}
+.sim button:hover{background:var(--paper-2)}
+.sim span{min-width:0}
+.sim b{display:block;font-size:.875rem;font-weight:600}
+.sim small{font:400 .6875rem/1.4 var(--mono);color:var(--muted)}
+.d-empty{display:grid;gap:8px;justify-items:start;padding:32px 28px;color:var(--muted)}
+
+/* devs */
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.dcard{display:grid;gap:12px;align-content:start;padding:18px;border:1px solid var(--rule);background:var(--paper);min-width:0}
+.dc-top{display:flex;gap:12px;align-items:center}
+.dc-who{font-weight:700;font-size:.9375rem}
+.dc-sub{font:400 .6875rem/1.4 var(--mono);color:var(--muted)}
+.dcard h3{font:700 1.0625rem/1.3 var(--font);text-wrap:balance}
+.dcard p.d{overflow-wrap:anywhere;font-size:.9375rem}
+.dc-foot{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 16px;margin-top:2px;padding-top:12px;border-top:1px solid var(--line)}
+.price{font:400 1.75rem/1 var(--display);letter-spacing:.01em}
+.price small{display:block;margin-bottom:4px;font:500 .625rem/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.dc-foot .pz{font:500 .75rem/1.4 var(--mono);color:var(--muted)}
+.dc-foot a{font:600 .6875rem/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent-ink)}
+.dcard .contact{margin-top:-2px}
+.mrow,.mini{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--line)}
+.mrow:last-child,.mini:last-child{border-bottom:0}
+.mr-main{flex:1;min-width:0}
+.mr-t{font-weight:600;font-size:.9375rem;overflow-wrap:anywhere}
+.mr-m{font:400 .6875rem/1.4 var(--mono);color:var(--muted)}
+.mr-a{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.mini button{display:flex;align-items:center;gap:12px;width:100%;padding:0;border:0;background:none;text-align:left}
+.mini b{display:block;font-size:.875rem}
+.mini small{display:block;font:400 .6875rem/1.4 var(--mono);color:var(--muted)}
+
+/* chamada final e rodapé */
+.band{position:relative;overflow:hidden;background:var(--ink);color:var(--on-ink);border-top:1px solid var(--rule)}
+.band .wrap{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;padding-block:44px}
+.band::after{content:"";position:absolute;right:-70px;top:-90px;width:300px;aspect-ratio:1;border-radius:50%;background:var(--accent);opacity:.95}
+.band h2{position:relative;z-index:1;font:400 clamp(2.2rem,5.5vw,4rem)/.95 var(--display);text-transform:uppercase;text-wrap:balance}
+.band .btn{position:relative;z-index:1}
+.band .btn-solid:hover{background:var(--on-ink);border-color:var(--on-ink);color:var(--ink)}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px;padding-block:22px;font:400 .6875rem/1.7 var(--mono);letter-spacing:.04em;color:var(--muted)}
+footer b{font:400 1.25rem/1 var(--display);letter-spacing:.01em;color:var(--fg);text-transform:uppercase}
+.toast-wrap{position:fixed;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));pointer-events:none;z-index:50}
+.toast{max-width:480px;padding:12px 16px;background:var(--fg);color:var(--bg);font-size:.875rem;font-weight:500;opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s}
+.toast.show{opacity:1;transform:none}
+
+/* ---------- responsivo ---------- */
+@media (max-width:1000px){
+  .cols{grid-template-columns:minmax(0,1fr)}
+  .hero-in{grid-template-columns:minmax(0,1fr);padding-block:36px 32px}
+  .stage{min-height:400px}
+}
+@media (max-width:900px){
+  :root{--hdr-h:104px}
+  .hdr-in{flex-wrap:wrap}
+  .brand small{display:none}
+  .brand{min-height:56px}
+  .nav{order:3;flex:1 1 100%;border-left:0;border-top:1px solid var(--rule);margin-inline:calc(-1*max(16px,env(safe-area-inset-left,0px)))}
+  .tab{flex:1;padding:15px 8px;border-right:0;border-left:1px solid var(--rule)}
+  .tab:first-child{border-left:0}
+  .board{grid-template-columns:minmax(0,1fr)}
+  .jlist{border-right:0}
+  .detail{position:static;max-height:none;overflow:visible}
+  .board:not([data-view="detail"]) .detail{display:none}
+  .board[data-view="detail"] .jlist{display:none}
+  .back{display:inline-flex}
+  .cards{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:640px){
+  .search{grid-template-columns:minmax(0,1fr)}
+  .search .f{border-right:0;border-bottom:1px solid var(--line)}
+  .search .btn{padding-block:16px}
+  .row2{grid-template-columns:minmax(0,1fr)}
+  .fs{padding:18px 16px 20px}
+  .form-foot{padding:16px}
+  .d-head,.d-body{padding-inline:18px}
+  .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .facts>div:nth-child(3n){border-right:1px solid var(--line)}
+  .facts>div:nth-child(2n){border-right:0}
+  .facts>div:nth-last-child(-n+3){border-bottom:1px solid var(--line)}
+  .facts>div:nth-last-child(-n+2){border-bottom:0}
+  .ticker .c{flex-direction:column;gap:2px;padding:12px 10px}
+  .ticker .c:first-child{padding-left:0}
+  .stage{min-height:420px}
+  .band::after{right:-110px;top:-120px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+.consent{display:flex;align-items:flex-start;gap:9px;font-size:.875rem;line-height:1.45}
+.consent input{width:16px;height:16px;margin:2px 0 0;accent-color:var(--accent);flex:none}
+.connection{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 0;font-size:.875rem}
+</style>
+
+<link rel="stylesheet" href="/effects.css">
+</head><body>
+<dialog id="account-dialog" aria-labelledby="account-title">
+  <form id="account-form">
+    <p class="login-brand">Desk<em>Dev</em></p>
+    <h2 id="account-title">Entre na sua conta</h2>
+    <p class="hint">Com uma conta, você gerencia suas novas publicações em outros aparelhos.</p>
+    <label for="account-name">Usuário ou e-mail</label>
+    <input id="account-name" name="username" type="text" autocomplete="username" minlength="3" maxlength="254" required>
+    <div id="signup-email" class="field" hidden>
+      <label for="account-email">E-mail</label>
+      <input id="account-email" name="email" type="email" autocomplete="email" maxlength="254" disabled>
+    </div>
+    <label for="account-password">Senha</label>
+    <input id="account-password" name="password" type="password" autocomplete="current-password" minlength="10" maxlength="128" required>
+    <span class="hint">Use pelo menos 10 caracteres.</span>
+
+    <p id="account-message" role="status"></p>
+    <button id="account-submit" class="btn btn-solid">Entrar</button>
+    <button type="button" id="account-switch" class="btn">Criar conta</button>
+    <button type="button" id="guest" class="link-btn">Continuar como visitante</button>
+  </form>
+</dialog>
+<dialog id="profile-dialog" aria-labelledby="profile-title">
+  <div class="profile-top"><h2 id="profile-title">Meu perfil</h2><button id="close-profile" type="button" class="btn btn-sm">Fechar</button></div>
+  <div class="profile-intro">
+    <span class="profile-portrait"><span id="profile-initial" aria-hidden="true"></span><img id="profile-image" class="avatar" hidden alt="Sua foto de perfil"></span>
+    <div><h3 id="professional-name"></h3><p id="professional-headline"></p><small id="profile-name"></small></div>
+  </div>
+  <p id="profile-status" role="status"></p>
+  <div id="profile-view"><div id="professional-details"></div>
+    <div class="profile-actions"><button id="edit-profile" class="btn btn-solid" type="button" disabled>Editar perfil</button>
+    <button id="logout" type="button" class="link-btn">Sair da conta</button></div>
+  </div>
+  <form id="profile-form" hidden>
+    <label for="pr-photo">Foto de perfil</label><input id="pr-photo" type="file" accept="image/jpeg,image/png,image/webp">
+    <small>JPG, PNG ou WebP de até 10 MB</small>
+    <button id="pr-remove" type="button" class="link-btn">Remover foto</button>
+    <div class="profile-fields">
+      <label>Tipo de perfil<select name="role"><option value="dev">Desenvolvedor(a)</option><option value="empresa">Empresa</option></select></label>
+      <label><span data-pr="name"></span><input type="text" name="name" maxlength="80" required></label>
+      <label><span data-pr="headline"></span><input type="text" name="headline" maxlength="100"></label>
+      <label>Cidade e estado<input type="text" name="location" maxlength="80"></label>
+    </div>
+    <label><span data-pr="about"></span><textarea name="about" rows="3" maxlength="1600"></textarea></label>
+    <label><span data-pr="skills"></span><input type="text" name="skills" maxlength="350" placeholder="Separe os itens por vírgula"></label>
+    <label><span data-pr="experience"></span><textarea name="experience" rows="3" maxlength="2000"></textarea></label>
+    <label><span data-pr="education"></span><textarea name="education" rows="2" maxlength="1200"></textarea></label>
+    <label><span data-pr="website"></span><input type="url" name="website" maxlength="240" placeholder="https://"></label>
+    <div class="profile-actions"><button type="submit" class="btn btn-solid">Salvar alterações</button><button id="cancel-profile" class="btn" type="button">Cancelar</button></div>
+  </form>
+</dialog>
+<header class="hdr">
+  <div class="wrap hdr-in">
+    <a class="brand" href="#inicio" id="brand" aria-label="DeskDev — início"><b>Desk<em>Dev</em></b><small>sites · apps<br>automação</small></a>
+    <nav class="nav site-nav" aria-label="Navegação principal">
+      <a href="#inicio" data-area="inicio" aria-current="page">Início</a>
+      <a href="#empresa" data-area="empresa" id="tab-empresa">Empresas</a>
+      <a href="#dev" data-area="dev" id="tab-dev">Devs</a>
+    </nav>
+    <div class="tools"><button id="account-btn" class="btn btn-sm" type="button"><img id="nav-avatar" class="avatar" alt="" hidden><span id="account-label">Entrar</span></button><button id="signup-btn" class="btn btn-sm btn-solid" type="button">Criar conta</button>
+      <fieldset class="swatches" id="swatches"><legend class="sr">Cor de destaque</legend></fieldset>
+      <button class="dot-btn" id="theme-btn" type="button" aria-label="Alternar entre tema claro e escuro">
+        <svg class="i" id="ic-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <svg class="i" id="ic-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="hero home-screen" id="inicio" aria-labelledby="home-title">
+  <div class="wrap home-layout">
+    <div class="home-copy">
+      <h1 id="home-title" tabindex="-1">Ache o dev.<br>Ache o trabalho.</h1>
+      <p>Um espaço para empresas encontrarem quem desenvolva seus projetos e para devs encontrarem trabalho.</p>
+    </div>
+    <div class="home-paths">
+      <div class="disc" aria-hidden="true"></div>
+      <section class="home-path" aria-labelledby="home-company">
+        <h2 id="home-company">Sou empresa</h2>
+        <p>Tenho um projeto e preciso de um dev.</p>
+        <div><a class="btn btn-solid" href="#empresa">Publicar pedido</a><a class="home-link" href="#empresa-devs">Encontrar devs</a></div>
+      </section>
+      <section class="home-path home-dev" aria-labelledby="home-dev">
+        <h2 id="home-dev">Sou dev</h2>
+        <p>Quero encontrar projetos ou oferecer meus serviços.</p>
+        <div><a class="btn btn-solid" href="#dev">Buscar vagas</a><a class="home-link" href="#dev-servicos">Anunciar serviço</a></div>
+      </section>
+    </div>
+  </div>
+</section>
+<div id="panels" hidden>
+  <div class="wrap">
+    <div id="connection" class="connection">
+      <span role="status" id="connection-msg">Carregando publicações…</span>
+      <button type="button" class="btn btn-sm" id="retry" hidden>Tentar novamente</button>
+    </div>
+  </div>
+  <noscript><p class="wrap">Ative o JavaScript para publicar e buscar vagas e serviços.</p></noscript>
+  <!-- SOU EMPRESA -->
+  <section class="panel" id="panel-empresa" hidden aria-labelledby="tab-empresa">
+    <div class="wrap">
+      <h1 class="area-title" tabindex="-1">Área da empresa</h1>
+      <div class="subtabs" role="tablist" aria-label="Área da empresa">
+        <button class="subtab" role="tab" id="sub-publicar" aria-controls="view-publicar" type="button" data-go="empresa">Publicar pedido</button>
+        <button class="subtab" role="tab" id="sub-devs" aria-controls="view-devs" type="button" data-go="empresa-devs">Encontrar devs</button>
+      </div>
+
+      <div id="view-publicar" role="tabpanel" aria-labelledby="sub-publicar">
+        <p class="intro">Descreva o serviço em poucas linhas. Os devs veem o pedido na busca de vagas e chamam você pelo contato que informar.</p>
+        <div class="cols">
+          <form class="form" id="form-pedido" aria-label="Novo pedido">
+            <fieldset class="fs">
+              <legend><span class="fs-t"><b>01</b>Negócio</span></legend>
+              <div class="field">
+                <label for="p-titulo">Título do pedido</label>
+                <input type="text" id="p-titulo" name="titulo" maxlength="90" required placeholder="Ex.: Site com cardápio para padaria">
+              </div>
+              <div class="row2">
+                <div class="field">
+                  <label for="p-negocio">Tipo de negócio</label>
+                  <input type="text" id="p-negocio" name="tipoNegocio" maxlength="40" required list="tipos-negocio" placeholder="Padaria, salão, clínica…">
+                  <datalist id="tipos-negocio"></datalist>
+                </div>
+                <div class="field avatar-editor" hidden>
+                  <label for="p-avatar">Foto de perfil (opcional)</label>
+                  <input id="p-avatar" type="file" accept="image/jpeg,image/png,image/webp">
+                  <small>Ao escolher uma foto, ela é salva na sua conta.</small>
+                  <button class="link-btn avatar-remove" type="button" hidden>Remover foto de perfil</button>
+                  <span class="hint" role="status"></span>
+                </div>
+                <div class="field">
+                  <label for="p-local">Cidade ou “Remoto”</label>
+                  <input type="text" id="p-local" name="local" maxlength="40" required placeholder="Ex.: Campinas, SP">
+                </div>
+              </div>
+            </fieldset>
+            <fieldset class="fs">
+              <legend><span class="fs-t"><b>02</b>Serviço</span></legend>
+              <div class="field">
+                <span class="lbl" id="p-serv-l">Tipo de serviço</span>
+                <div class="chips" id="p-servicos" role="radiogroup" aria-labelledby="p-serv-l"></div>
+              </div>
+              <div class="field">
+                <label for="p-desc">O que precisa ser feito</label>
+                <textarea id="p-desc" name="descricao" maxlength="600" minlength="30" required placeholder="Conte o que o negócio faz, o que o site ou sistema precisa ter e o que já existe hoje."></textarea>
+                <span class="hint">Mínimo de 30 caracteres.</span>
+              </div>
+            </fieldset>
+            <fieldset class="fs">
+              <legend><span class="fs-t"><b>03</b>Orçamento e contato</span></legend>
+              <div class="row2">
+                <div class="field">
+                  <label for="p-orc">Orçamento</label>
+                  <select id="p-orc" name="orcamento" required></select>
+                </div>
+                <div class="field">
+                  <label for="p-prazo">Prazo</label>
+                  <input type="text" id="p-prazo" name="prazo" maxlength="120" placeholder="Ex.: 10 dias após a aprovação" required>
+                </div>
+              </div>
+              <div class="field">
+                <label for="p-contato">Contato para o dev</label>
+                <input type="text" id="p-contato" name="contato" maxlength="80" required placeholder="WhatsApp ou e-mail">
+                <span class="hint">Use um e-mail ou WhatsApp com DDD para contato profissional.</span>
+              </div>
+              <div class="field">
+                <label for="p-foto">Foto de referência <span class="opt">(opcional)</span></label>
+                <input id="p-foto" name="foto" type="file" accept="image/jpeg,image/png,image/webp">
+                <span class="hint">Uma imagem JPG, PNG ou WebP de até 10 MB. A foto ficará visível na publicação.</span>
+              </div>
+              <label class="consent"><input name="consent" type="checkbox" required> Autorizo mostrar este contato a quem tem acesso ao DeskDev.</label>
+            </fieldset>
+            <div class="form-foot">
+              <button class="btn btn-solid" type="submit">Publicar pedido</button>
+              <span class="hint">O pedido entra na busca de vagas na hora.</span>
+            </div>
+          </form>
+
+          <div class="side">
+            <div class="box" id="mine-block">
+              <div class="box-h"><h3>Seus pedidos</h3><span class="mono">suas publicações</span></div>
+              <ul id="mine-list"></ul>
+            </div>
+            <div class="box">
+              <div class="box-h"><h3>Devs recentes</h3><a href="#empresa-devs">Ver todos</a></div>
+              <ul id="mini-list"></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="view-devs" role="tabpanel" aria-labelledby="sub-devs" hidden>
+        <p class="intro">Veja o que cada dev oferece, o preço inicial e o prazo médio. O contato aparece ao clicar em “Ver contato”.</p>
+        <div class="search" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+          <label class="f"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span class="sr">Buscar devs</span><input type="search" id="d-q" placeholder="Tecnologia, serviço ou nome"></label>
+          <label class="f" style="border-right:0"><span class="sr">Tipo de serviço</span><select id="d-serv" class="pill" style="border:0;width:100%;padding-left:0;background-color:transparent"></select></label>
+        </div>
+        <p class="rescount" id="devs-count" style="margin-top:16px" aria-live="polite"></p>
+        <div class="cards" id="devs-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SOU DEV -->
+  <section class="panel" id="panel-dev" aria-labelledby="tab-dev" hidden>
+    <div class="wrap">
+      <h1 class="area-title" tabindex="-1">Área do dev</h1>
+      <div class="subtabs" role="tablist" aria-label="Área do dev">
+        <button class="subtab" role="tab" id="sub-vagas" aria-controls="view-vagas" type="button" data-go="dev">Buscar vagas</button>
+        <button class="subtab" role="tab" id="sub-anunciar" aria-controls="view-anunciar" type="button" data-go="dev-servicos">Anunciar serviço</button>
+      </div>
+
+      <div id="view-vagas" role="tabpanel" aria-labelledby="sub-vagas">
+        <form class="search" id="search-form" role="search" aria-label="Buscar vagas">
+          <label class="f"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span class="sr">Palavra-chave</span><input type="search" id="f-q" placeholder="Serviço, negócio ou palavra-chave"></label>
+          <label class="f"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg><span class="sr">Cidade ou remoto</span><input type="search" id="f-loc" placeholder="Cidade ou remoto"></label>
+          <button class="btn btn-solid" type="submit">Buscar</button>
+        </form>
+        <div class="fbar">
+          <select class="pill" id="f-serv" aria-label="Tipo de serviço"></select>
+          <select class="pill" id="f-orc" aria-label="Orçamento"></select>
+          <button class="pill" type="button" id="chip-remoto" aria-pressed="false">Só remoto</button>
+          <button class="pill" type="button" id="chip-novas" aria-pressed="false">Novas (24 h)</button>
+          <button class="pill" type="button" id="chip-salvas" aria-pressed="false">Salvas (0)</button>
+          <button class="link-btn" type="button" id="f-clear" hidden>Limpar filtros</button>
+          <select class="pill end" id="f-sort" aria-label="Ordenar por"><option value="recentes">Mais recentes</option><option value="orcamento">Maior orçamento</option></select>
+        </div>
+        <p class="rescount" id="pedidos-count" aria-live="polite"></p>
+        <div class="board" id="board" data-view="list">
+          <ul class="jlist" id="jlist" aria-label="Vagas abertas"></ul>
+          <section class="detail" id="detail" aria-label="Detalhes da vaga"></section>
+        </div>
+      </div>
+
+      <div id="view-anunciar" role="tabpanel" aria-labelledby="sub-anunciar" hidden>
+        <p class="intro">Empresas buscam devs pelo tipo de serviço, preço inicial e prazo. Anuncie o que você faz e deixe um contato.</p>
+        <div class="cols">
+          <form class="form" id="form-servico" aria-label="Novo anúncio de serviço">
+            <fieldset class="fs">
+              <legend><span class="fs-t"><b>01</b>Você</span></legend>
+              <div class="row2">
+                <div class="field">
+                  <label for="s-nome">Seu nome</label>
+                  <input type="text" id="s-nome" name="nome" maxlength="40" required placeholder="Nome e inicial do sobrenome">
+                </div>
+                <div class="field avatar-editor" hidden>
+                  <label for="s-avatar">Foto de perfil (opcional)</label>
+                  <input id="s-avatar" type="file" accept="image/jpeg,image/png,image/webp">
+                  <small>Ao escolher uma foto, ela é salva na sua conta.</small>
+                  <button class="link-btn avatar-remove" type="button" hidden>Remover foto de perfil</button>
+                  <span class="hint" role="status"></span>
+                </div>
+                <div class="field">
+                  <label for="s-servico">Serviço principal</label>
+                  <select id="s-servico" name="servico" required></select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="s-titulo">Título do anúncio</label>
+                <input type="text" id="s-titulo" name="titulo" maxlength="80" required placeholder="Ex.: Sites rápidos para pequenos negócios">
+              </div>
+              <div class="field">
+                <label for="s-stack">Tecnologias <span class="opt">(separe por vírgula)</span></label>
+                <input type="text" id="s-stack" name="stack" maxlength="120" placeholder="React, Node.js, WordPress">
+              </div>
+              <div class="field">
+                <label for="s-desc">Como você trabalha</label>
+                <textarea id="s-desc" name="descricao" maxlength="500" minlength="30" required placeholder="Que tipo de cliente atende, o que entrega junto com o projeto e como funciona o suporte depois."></textarea>
+              </div>
+            </fieldset>
+            <fieldset class="fs">
+              <legend><span class="fs-t"><b>02</b>Preço e contato</span></legend>
+              <div class="row2">
+                <div class="field">
+                  <label for="s-preco">A partir de (R$)</label>
+                  <input type="number" id="s-preco" name="preco" min="0" max="1000000" step="0.01" inputmode="decimal" required placeholder="900">
+                </div>
+                <div class="field">
+                  <label for="s-prazo">Prazo médio</label>
+                  <input type="text" id="s-prazo" name="prazo" maxlength="120" placeholder="Ex.: 10 dias após a aprovação" required>
+                </div>
+              </div>
+              <div class="field">
+                <label for="s-port">Portfólio <span class="opt">(opcional)</span></label>
+                <input type="url" id="s-port" name="portfolio" maxlength="160" pattern="https://.*" title="O endereço precisa começar com https://" placeholder="https://seusite.dev">
+              </div>
+              <div class="field">
+                <label for="s-contato">Contato</label>
+                <input type="text" id="s-contato" name="contato" maxlength="80" required placeholder="WhatsApp ou e-mail">
+                <span class="hint">Use um e-mail ou WhatsApp com DDD para contato profissional.</span>
+              </div>
+              <div class="field">
+                <label for="s-foto">Foto de um trabalho seu <span class="opt">(opcional)</span></label>
+                <input id="s-foto" name="foto" type="file" accept="image/jpeg,image/png,image/webp">
+                <span class="hint">Uma imagem JPG, PNG ou WebP de até 10 MB. A foto ficará visível na publicação.</span>
+              </div>
+              <label class="consent"><input name="consent" type="checkbox" required> Autorizo mostrar este contato a quem tem acesso ao DeskDev.</label>
+            </fieldset>
+            <div class="form-foot">
+              <button class="btn btn-solid" type="submit">Publicar anúncio</button>
+              <span class="hint">O anúncio entra na busca de devs na hora.</span>
+            </div>
+          </form>
+          <div class="side">
+            <div class="box">
+              <div class="box-h"><h3>Seus anúncios</h3><span class="mono">suas publicações</span></div>
+              <div id="my-ads"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+</main>
+<footer>
+  <div class="wrap">
+    <b>DeskDev</b>
+    <span>Vagas e serviços de desenvolvimento</span>
+  </div>
+</footer>
+
+<div class="toast-wrap"><div class="toast" id="toast" role="status" aria-live="polite"></div></div>
+
+<script src="/app.js" defer></script>
+</body></html>

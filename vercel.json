@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "",
+  "outputDirectory": "vercel-public",
+  "rewrites": [
+    {"source": "/api/:route*", "destination": "/api/market?route=:route*"},
+    {"source": "/", "destination": "https://deskdev.workspace-de-8885.chatgpt.site/"},
+    {"source": "/:asset(index.html|app.js|effects.css)", "destination": "https://deskdev.workspace-de-8885.chatgpt.site/:asset"}
+  ]
+}
+

@@ -1,0 +1,7 @@
+{
+  "name": "deskdev",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=24"},
+  "scripts": {"build": "node build.mjs", "start": "node build.mjs && node server.mjs"}
+}

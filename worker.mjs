@@ -1,0 +1,294 @@
+import { assets } from './assets.js';
+
+const kinds = ['pedidos', 'servicos'];
+const services = ['Site institucional', 'Loja virtual', 'Landing page', 'Agendamento online', 'Ajustes e manutenção', 'App mobile', 'Automação e integrações', 'SEO e desempenho'];
+const budgets = ['Até R$ 500', 'R$ 500 a R$ 1.500', 'R$ 1.500 a R$ 5.000', 'Acima de R$ 5.000', 'A combinar'];
+const headers = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+};
+
+function json(data, status = 200, extra = {}) {
+  return Response.json(data, {status, headers: {...headers, 'Cache-Control': 'no-store', ...extra}});
+}
+
+class Invalid extends Error {}
+
+function text(input, key, max, min = 1) {
+  const value = typeof input[key] === 'string' ? input[key].trim() : '';
+  if (value.length < min || value.length > max) throw new Invalid('Confira os campos e os limites do formulário.');
+  return value;
+}
+
+function choice(input, key, options) {
+  const value = input[key];
+  if (!options.includes(value)) throw new Invalid('Selecione uma das opções disponíveis.');
+  return value;
+}
+
+function checkedPhoto(foto,limit=720000) {
+  if (foto !== undefined && (typeof foto !== 'string' || foto.length > limit ||
+      foto.length % 4 !== 0 || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(foto) ||
+      !atob(foto).endsWith('\xff\xd9'))) {
+    throw new Invalid('A foto enviada é inválida.');
+  }
+  return foto;
+}
+
+function validate(kind, input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) || input.consent !== true) {
+    throw new Invalid('Confirme que o contato ficará acessível a quem pode usar o site.');
+  }
+  const foto = checkedPhoto(input.foto);
+  const contato = text(input, 'contato', 80);
+  const digits = contato.replace(/\D/g, '');
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contato);
+  const phone = /^[+\d ().-]+$/.test(contato) && digits.length >= 10 && digits.length <= 15;
+  if (!email && !phone) throw new Invalid('Informe um e-mail válido ou um telefone com DDD.');
+  const servico = choice(input, 'servico', services);
+  if (kind === 'pedidos') {
+    return {
+      contato, servico, foto,
+      titulo: text(input, 'titulo', 90),
+      tipoNegocio: text(input, 'tipoNegocio', 40),
+      local: text(input, 'local', 40),
+      descricao: text(input, 'descricao', 600, 30),
+      orcamento: choice(input, 'orcamento', budgets),
+      prazo: text(input, 'prazo', 120),
+    };
+  }
+  const preco = input.preco;
+  if (!Number.isFinite(preco) || preco < 0 || preco > 1000000 || Math.abs(preco * 100 - Math.round(preco * 100)) > 0.000001) {
+    throw new Invalid('Informe um preço entre R$ 0 e R$ 1.000.000, com até duas casas decimais.');
+  }
+  const portfolio = text(input, 'portfolio', 160, 0);
+  if (portfolio) {
+    const url = URL.parse(portfolio);
+    if (!url || url.protocol !== 'https:' || url.username || url.password) throw new Invalid('Informe um endereço HTTPS válido para o portfólio.');
+  }
+  return {
+    contato, servico, foto, preco, portfolio,
+    nome: text(input, 'nome', 40),
+    titulo: text(input, 'titulo', 80),
+    descricao: text(input, 'descricao', 500, 30),
+    prazo: text(input, 'prazo', 120),
+    stack: text(input, 'stack', 120, 0).split(',').map(item => item.trim().slice(0, 24)).filter(Boolean).slice(0, 8),
+  };
+}
+
+function ownerCookie(request) {
+  return request.headers.get('Cookie')?.match(/(?:^|;\s*)deskdev_owner=([0-9a-f]{32})(?:;|$)/)?.[1] ?? '';
+}
+
+async function ownerDigest(value) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function listing(row, owner) {
+  const {foto, ...details} = JSON.parse(row.details);
+  return {...details, hasPhoto: Boolean(foto || row.has_photo), id: row.id, ts: row.created_at, mine: row.owner_key === owner};
+}
+
+async function bodyJson(request) {
+  if (!/^application\/json(?:;|$)/i.test(request.headers.get('Content-Type') ?? '')) {
+    throw new Invalid('Envie os dados pelo formulário do DeskDev.');
+  }
+  const reader = request.body?.getReader();
+  if (!reader) throw new Invalid('Preencha os dados do formulário.');
+  const decoder = new TextDecoder();
+  let length = 0;
+  let data = '';
+  try {
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > 736384) {
+        await reader.cancel();
+        throw new Invalid('Os dados enviados excedem o tamanho permitido.');
+      }
+      data += decoder.decode(value, {stream: true});
+    }
+    return JSON.parse(data + decoder.decode());
+  } catch (error) {
+    if (error instanceof Invalid) throw error;
+    throw new Invalid('Os dados enviados estão incompletos.');
+  }
+}
+
+async function identity(db, token, session) {
+  const digest = await ownerDigest(token);
+  if (!session) return {owner:digest,username:null};
+  const user = await db.prepare('SELECT a.username, a.owner_key, a.avatar IS NOT NULL AS has_avatar FROM account_sessions s JOIN accounts a ON a.username=s.username WHERE s.digest=? AND s.expires>?').bind(await ownerDigest(session),Date.now()).first();
+  return {owner:user?.owner_key ?? digest, username:user?.username ?? null, hasAvatar: Boolean(user?.has_avatar)};
+}
+
+function cookie(token,url,seconds) {
+  return 'deskdev_session='+token+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+seconds+(url.protocol==='https:'?'; Secure':'');
+}
+
+async function verifier(password,salt) {
+  const encoder=new TextEncoder();
+  const key=await crypto.subtle.importKey('raw',encoder.encode(password),'PBKDF2',false,['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:encoder.encode(salt),iterations:100000},key,256);
+  return Array.from(new Uint8Array(bits),b=>b.toString(16).padStart(2,'0')).join('');
+}
+
+async function professionalProfile(request,db,url,session){
+  const username=session && (await identity(db,'',session)).username;
+  if(!username)return json({erro:'Entre para acessar seu perfil.'},401);
+  if(request.method==='GET'){
+    const row=await db.prepare('SELECT profile,profile_version,email,avatar IS NOT NULL AS has_avatar FROM accounts WHERE username=?').bind(username).first();
+    return json({profile:JSON.parse(row.profile),version:row.profile_version,email:row.email,hasAvatar:Boolean(row.has_avatar)});
+  }
+  if(request.method!=='POST'||request.headers.get('Origin')!==url.origin)return json({erro:'Operação indisponível.'},403);
+  const body=await bodyJson(request);
+  if(!body?.profile||!Number.isSafeInteger(body.version))throw new Invalid('Reabra o perfil e tente novamente.');
+  const input=body.profile;
+  const role=choice(input,'role',['dev','empresa']);
+  const profile={role,name:text(input,'name',80)};
+  for(const [key,limit] of Object.entries({headline:100,location:80,about:1600,skills:350,experience:2000,education:1200,website:240})){
+    profile[key]=text(input,key,limit,0);
+  }
+  if(profile.website){
+    const link=URL.parse(profile.website);
+    if(link?.protocol!=='https:'||link.username||link.password)throw new Invalid('Informe um site ou portfólio que comece com https://.');
+  }
+  const changePhoto=Object.hasOwn(body,'foto');
+  const photo=changePhoto && body.foto!==null ? checkedPhoto(body.foto,160000) : null;
+  const row=await db.prepare('UPDATE accounts SET profile=?,profile_version=profile_version+1,avatar=CASE WHEN ? THEN ? ELSE avatar END WHERE username=? AND profile_version=? RETURNING profile_version,avatar IS NOT NULL AS has_avatar').bind(JSON.stringify(profile),Number(changePhoto),photo,username,body.version).first();
+  if(!row)return json({erro:'O perfil mudou em outra aba. Feche e abra Meu perfil para carregar a versão mais recente.'},409);
+  return json({profile,version:row.profile_version,hasAvatar:Boolean(row.has_avatar)});
+}
+
+async function account(request,db,url,token) {
+  if(url.pathname==='/api/conta/perfil')return professionalProfile(request,db,url,token);
+  if(url.pathname.endsWith('/foto')){
+    const user=token && (await identity(db,'',token)).username;
+    if(!user)return json({erro:'Entre na sua conta para gerenciar a foto.'},401);
+    if(request.method==='GET'){
+      const row=await db.prepare('SELECT avatar FROM accounts WHERE username=?').bind(user).first();
+      if(!row?.avatar)return json({erro:'Perfil sem foto.'},404);
+      return new Response(Uint8Array.from(atob(row.avatar),c=>c.charCodeAt(0)),{headers:{...headers,'Content-Type':'image/jpeg','Cache-Control':'private, no-store'}});
+    }
+    if(request.method!=='POST'||request.headers.get('Origin')!==url.origin)return json({erro:'Operação indisponível.'},403);
+    const {foto}=await bodyJson(request);
+    if(foto===undefined)throw new Invalid('Escolha uma foto.');
+    const avatar=foto===null?null:checkedPhoto(foto,160000);
+    await db.prepare('UPDATE accounts SET avatar=?,profile_version=profile_version+1 WHERE username=? RETURNING username').bind(avatar,user).first();
+    return json({hasAvatar:Boolean(avatar)});
+  }
+  if(request.method!=='POST' || request.headers.get('Origin')!==url.origin) return json({erro:'Operação indisponível.'},403);
+  const action=url.pathname.split('/').pop();
+  if(action==='sair'){
+    if(token)await db.prepare('DELETE FROM account_sessions WHERE digest=? RETURNING digest').bind(await ownerDigest(token)).first();
+    return json({ok:true},200,{'Set-Cookie':cookie('',url,0)});
+  }
+  if(!['entrar','criar'].includes(action))return json({erro:'Operação indisponível.'},404);
+  const body=await bodyJson(request);
+  let username=String(body?.username??'').trim().toLowerCase();
+  const password=body?.password;
+  const validName=/^[a-z0-9_.-]{3,32}$/.test(username);
+  const validEmail=value=>value.length<=254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  if((!validName && (action==='criar'||!validEmail(username)))||typeof password!=='string'||password.length<10||password.length>128)
+    throw new Invalid('Use um usuário de 3 a 32 caracteres e uma senha de 10 a 128 caracteres.');
+  if(action==='criar'){
+    const email=typeof body.email==='string'?body.email.trim().toLowerCase():'';
+    if(!validEmail(email))throw new Invalid('Informe um e-mail válido para criar a conta.');
+    const salt=crypto.randomUUID();
+    const row=await db.prepare('INSERT INTO accounts(username,owner_key,salt,verifier,email) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING username').bind(username,crypto.randomUUID(),salt,await verifier(password,salt),email).first();
+    if(!row)return json({erro:'O usuário ou e-mail já está cadastrado.'},409);
+  }else{
+    const user=await db.prepare('SELECT username,salt,verifier,retry_at FROM accounts WHERE username=? OR email=?').bind(username,username).first();
+    if(user)username=user.username;
+    if(user?.retry_at>Date.now())return json({erro:'Aguarde alguns minutos para tentar novamente.'},429);
+    const actual=await verifier(password,user?.salt??'deskdev-unknown-account');
+    if(!user||actual!==user.verifier){
+      if(user)await db.prepare('UPDATE accounts SET failures=(failures+1)%6,retry_at=CASE WHEN failures>=5 THEN ? ELSE 0 END WHERE username=? RETURNING username').bind(Date.now()+300000,username).first();
+      return json({erro:'Usuário ou senha incorretos.'},401);
+    }
+    await db.prepare('UPDATE accounts SET failures=0,retry_at=0 WHERE username=? RETURNING username').bind(username).first();
+  }
+  const fresh=crypto.randomUUID().replaceAll('-','');
+  await db.prepare('INSERT INTO account_sessions(digest,username,expires) VALUES(?,?,?) RETURNING digest').bind(await ownerDigest(fresh),username,Date.now()+2592000000).first();
+  return json({username},200,{'Set-Cookie':cookie(fresh,url,2592000)});
+}
+
+async function api(request, env, url) {
+  const {pathname} = url;
+  const method = request.method;
+  const db = env.DB;
+  if (!db) return json({erro: 'Banco de dados indisponível.'}, 503);
+
+  let token = ownerCookie(request);
+  const session=request.headers.get('Cookie')?.match(/(?:^|;\s*)deskdev_session=([a-f0-9]{32})(?:;|$)/)?.[1];
+  if(pathname.startsWith('/api/conta/'))return account(request,db,url,session);
+  if (pathname === '/api/publicacoes' && method === 'GET') {
+    const fresh = !token;
+    if (fresh) token = crypto.randomUUID().replaceAll('-', '');
+    const {owner,username,hasAvatar=false} = await identity(db,token,session);
+    const {results} = await db.prepare("SELECT id, kind, owner_key, json_remove(details, '$.foto') AS details, json_type(details,'$.foto') IS NOT NULL AS has_photo, created_at FROM listings ORDER BY id DESC").all();
+    const groups = {pedidos: [], servicos: []};
+    for (const row of results) groups[row.kind].push(listing(row, owner));
+    const secure = url.protocol === 'https:' ? '; Secure' : '';
+    return json({...groups,username,hasAvatar}, 200, fresh ? {'Set-Cookie': 'deskdev_owner=' + token + '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax' + secure} : {});
+  }
+
+  const match = pathname.match(/^\/api\/(pedidos|servicos)(?:\/(\d+)(\/(?:contato|foto))?)?$/);
+  if (!match) return json({erro: 'Endereço indisponível.'}, 404);
+  const [, kind, rawId, contactPath] = match;
+  if (!kinds.includes(kind)) return json({erro: 'Endereço indisponível.'}, 404);
+  const id = Number(rawId);
+  if (rawId && (!Number.isSafeInteger(id) || id < 1)) return json({erro: 'Publicação indisponível.'}, 404);
+  if (contactPath === '/foto' && method === 'GET') {
+    const row = await db.prepare("SELECT json_extract(details, '$.foto') AS photo FROM listings WHERE id = ? AND kind = ?").bind(id,kind).first();
+    if (!row?.photo) return json({erro:'Foto indisponível.'},404);
+    const bytes = Uint8Array.from(atob(row.photo), char => char.charCodeAt(0));
+    return new Response(bytes,{headers:{...headers,'Content-Type':'image/jpeg','Cache-Control':'no-store'}});
+  }
+  if (contactPath === '/contato' && method === 'GET') {
+    const row = await db.prepare('SELECT contact FROM listings WHERE id = ? AND kind = ?').bind(id, kind).first();
+    return row ? json({contato: row.contact}) : json({erro: 'Esta publicação foi encerrada ou removida.'}, 404);
+  }
+  if (!((method === 'POST' && !rawId) || (method === 'DELETE' && rawId && !contactPath))) {
+    return json({erro: 'Operação indisponível.'}, 405);
+  }
+  if (request.headers.get('Origin') !== url.origin) return json({erro: 'Abra o DeskDev para fazer esta ação.'}, 403);
+  if (!token) return json({erro: 'Ative os cookies e recarregue a página para gerenciar suas publicações.'}, 403);
+  const {owner} = await identity(db,token,session);
+  if (method === 'DELETE') {
+    const row = await db.prepare('DELETE FROM listings WHERE id = ? AND kind = ? AND owner_key = ? RETURNING id').bind(id, kind, owner).first();
+    return row ? json({id}) : json({erro: 'A publicação não está disponível para este navegador.'}, 404);
+  }
+  const {contato, ...details} = validate(kind, await bodyJson(request));
+  const submission = request.headers.get('Idempotency-Key');
+  if (!submission || !/^[0-9a-f-]{36}$/.test(submission)) throw new Invalid('Recarregue a página antes de publicar.');
+  const row = await db.prepare(`INSERT INTO listings (kind, owner_key, details, contact, created_at, submission)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT (owner_key, kind, submission) DO UPDATE SET submission = excluded.submission
+    RETURNING id, owner_key, details, created_at`).bind(kind, owner, JSON.stringify(details), contato, Date.now(), submission).first();
+  return json(listing(row, owner), 201);
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/')) {
+      try {
+        return await api(request, env, url);
+      } catch (error) {
+        if (error instanceof Invalid) return json({erro: error.message}, 400);
+        console.error('DeskDev database or runtime failure:', error);
+        return json({erro: 'Não foi possível concluir agora. Tente novamente.'}, 503);
+      }
+    }
+    const asset = Object.hasOwn(assets, url.pathname) && assets[url.pathname];
+    if (!asset) return new Response('Página indisponível.', {status: 404, headers});
+    if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, {status: 405, headers});
+    return new Response(request.method === 'HEAD' ? null : asset.body, {
+      headers: {...headers, 'Content-Type': asset.type, 'Cache-Control': 'no-cache'},
+    });
+  },
+};

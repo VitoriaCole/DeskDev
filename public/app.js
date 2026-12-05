@@ -1,0 +1,738 @@
+(function(){
+  var $=function(s,r){return (r||document).querySelector(s)};
+  var $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+  function el(tag,props,kids){
+    var n=document.createElement(tag);
+    if(props){for(var k in props){var v=props[k];
+      if(k==='class')n.className=v;
+      else if(k==='text')n.textContent=v;
+      else if(v!==false&&v!=null)n.setAttribute(k,v===true?'':v);}}
+    (kids||[]).forEach(function(c){if(c==null||c===false)return;n.append(c.nodeType?c:document.createTextNode(c));});
+    return n;
+  }
+  function norm(s){return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');}
+  var ICON={
+    arrow:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>',
+    back:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 6l-6 6 6 6"/></svg>',
+    bm:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11v17L12 16.5l-5.5 4z"/></svg>'
+  };
+  function icon(n){var s=document.createElement('span');s.className='ic';s.innerHTML=ICON[n];return s;}
+
+  /* ---------- dados ---------- */
+  var SERVICOS=['Site institucional','Loja virtual','Landing page','Agendamento online','Ajustes e manutenção','App mobile','Automação e integrações','SEO e desempenho'];
+  var ORCAMENTOS=['Até R$ 500','R$ 500 a R$ 1.500','R$ 1.500 a R$ 5.000','Acima de R$ 5.000','A combinar'];
+  var ORC_RANK={'A combinar':0,'Até R$ 500':1,'R$ 500 a R$ 1.500':2,'R$ 1.500 a R$ 5.000':3,'Acima de R$ 5.000':4};
+  var NEGOCIOS=['Padaria','Salão de beleza','Barbearia','Clínica','Restaurante','Loja de roupas','Academia','Escritório contábil','Pet shop','Oficina mecânica'];
+  var ACCENTS=[
+    {id:'vermelho',nome:'Vermelho',sw:'#DC2A1A'},
+    {id:'cobalto',nome:'Cobalto',sw:'#2448E0'},
+    {id:'verde',nome:'Pinheiro',sw:'#0E7A4F'},
+    {id:'rosa',nome:'Amora',sw:'#C2255C'},
+    {id:'violeta',nome:'Violeta',sw:'#6D3FD0'}
+  ];
+  var DAY=86400000;
+  var KEY='deskdev:preferencias';
+  function load(){try{return JSON.parse(localStorage.getItem(KEY))||{};}catch(e){return {};}}
+  var prefs=load();
+  var store={
+    accent: ACCENTS.some(function(a){return a.id===prefs.accent;}) ? prefs.accent : 'vermelho',
+    theme: ['light','dark'].includes(prefs.theme) ? prefs.theme : null,
+    saved: Array.isArray(prefs.saved) ? prefs.saved : [],
+    pedidos: [],
+    servicos: []
+  };
+  function persist(){
+    try{localStorage.setItem(KEY,JSON.stringify({accent:store.accent,theme:store.theme,saved:store.saved}));}catch(e){}
+  }
+  function allPedidos(){return store.pedidos;}
+  function allServicos(){return store.servicos;}
+  function findPedido(id){return allPedidos().filter(function(p){return p.id===id;})[0];}
+
+  /* ---------- utilidades ---------- */
+  var reduced=function(){return window.matchMedia('(prefers-reduced-motion: reduce)').matches;};
+  var mqMobile=window.matchMedia('(max-width:900px)');
+  function ago(ts){
+    var m=Math.round((Date.now()-ts)/60000);
+    if(m<2)return 'agora';
+    if(m<60)return 'há '+m+' min';
+    var h=Math.round(m/60);
+    if(h<24)return 'há '+h+' h';
+    var d=Math.round(h/24);
+    return d===1?'há 1 dia':'há '+d+' dias';
+  }
+  function isNew(p){return Date.now()-p.ts<DAY;}
+  function isRemote(p){return norm(p.local).indexOf('remot')>-1;}
+  function money(n){return 'R$ '+Number(n).toLocaleString('pt-BR');}
+  var toastTimer;
+  function toast(msg){var t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove('show');},3200);}
+  function flash(btn,txt){var old=btn.dataset.old||btn.textContent;btn.dataset.old=old;btn.textContent=txt;setTimeout(function(){btn.textContent=old;},1600);}
+  function copy(text,btn,node){
+    (async function(){
+      try{await navigator.clipboard.writeText(text);flash(btn,'Copiado');}
+      catch(e){var r=document.createRange();r.selectNodeContents(node);var s=window.getSelection();s.removeAllRanges();s.addRange(r);flash(btn,'Selecionado');}
+    })();
+  }
+  function fillSelect(sel,list,placeholder){
+    if(placeholder!==undefined)sel.append(el('option',{value:'',text:placeholder}));
+    list.forEach(function(v){sel.append(el('option',{value:v,text:v}));});
+  }
+  function initials(t,two){
+    var w=String(t).replace(/[^A-Za-zÀ-ÿ ]/g,'').split(/\s+/).filter(Boolean);
+    if(!w.length)return '?';
+    if(two&&w.length>1)return (w[0][0]+w[1][0]).toUpperCase();
+    return w[0].slice(0,2).toUpperCase();
+  }
+  function variant(key){var h=0,s=String(key);for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return ['lg-a','lg-b','lg-c'][h%3];}
+  function logo(text,key,size,two){
+    var n=el('span',{class:'logo '+variant(key),'aria-hidden':'true',text:initials(text,two)});
+    if(size)n.style.setProperty('--s',size+'px');
+    return n;
+  }
+  function go(h){if(location.hash==='#'+h)route(true);else location.hash=h;}
+
+  /* ---------- peças ---------- */
+  function photoView(item,kind,caption){
+    if(!item.hasPhoto)return null;
+    return el('figure',{class:'example-photo'},[
+      el('img',{src:'/api/'+kind+'/'+item.id+'/foto',alt:caption,loading:'lazy'}),
+      el('figcaption',{text:caption})
+    ]);
+  }
+  async function preparePhoto(file,edge=1000,limit=720000){
+    if(!file || !file.size)return undefined;
+    if(file.size>10000000 || !['image/jpeg','image/png','image/webp'].includes(file.type)){
+      throw new Error('Escolha uma foto JPG, PNG ou WebP de até 10 MB.');
+    }
+    let image;
+    try{image=await createImageBitmap(file);}catch{throw new Error('Não foi possível ler a foto. Escolha outra imagem.');}
+    try{
+      const canvas=document.createElement('canvas');
+      const ratio=Math.min(1,edge/Math.max(image.width,image.height));
+      canvas.width=Math.max(1,Math.round(image.width*ratio));
+      canvas.height=Math.max(1,Math.round(image.height*ratio));
+      const context=canvas.getContext('2d');
+      context.fillStyle='#fff';
+      context.fillRect(0,0,canvas.width,canvas.height);
+      context.drawImage(image,0,0,canvas.width,canvas.height);
+      for(const quality of [.82,.65,.45,.3]){
+        const encoded=canvas.toDataURL('image/jpeg',quality).split(',')[1];
+        if(encoded && encoded.length<=limit)return encoded;
+      }
+      throw new Error('Escolha uma imagem menor para publicar.');
+    }finally{image.close();}
+  }
+  function contactBox(){
+    return el('div',{class:'contact',hidden:true});
+  }
+  function revealBtn(box,kind,id){
+    var b=el('button',{class:'btn btn-solid',type:'button','aria-expanded':'false',text:'Ver contato'});
+    b.addEventListener('click',async function(){
+      if(!box.hidden){
+        box.hidden=true;
+        b.setAttribute('aria-expanded','false');
+        b.textContent='Ver contato';
+        return;
+      }
+      b.disabled=true;
+      try{
+        var data=await api('/'+kind+'/'+id+'/contato');
+        var code=el('code',{text:data.contato});
+        var copyBtn=el('button',{class:'btn btn-sm',type:'button',text:'Copiar'});
+        copyBtn.addEventListener('click',function(){copy(data.contato,copyBtn,code);});
+        box.replaceChildren(el('span',{class:'lbl',text:'contato'}),code,copyBtn);
+        box.hidden=false;
+        b.setAttribute('aria-expanded','true');
+        b.textContent='Ocultar contato';
+      }catch(error){toast(error.message);}
+      finally{b.disabled=false;}
+    });
+    return b;
+  }
+  function isSaved(id){return store.saved.indexOf(id)>-1;}
+  function bmButton(id){
+    var b=el('button',{class:'bm',type:'button','data-save':id,'aria-pressed':String(isSaved(id)),'aria-label':isSaved(id)?'Remover dos salvos':'Salvar vaga'});
+    b.append(icon('bm'));
+    b.addEventListener('click',function(){toggleSave(id);});
+    return b;
+  }
+  function toggleSave(id){
+    var i=store.saved.indexOf(id);
+    if(i>-1)store.saved.splice(i,1);else store.saved.push(id);
+    persist();syncSaved();
+    if(fil().salvas)renderPedidos();
+  }
+  function syncSaved(){
+    $$('[data-save]').forEach(function(b){
+      var id=Number(b.dataset.save),on=isSaved(id);
+      b.setAttribute('aria-pressed',String(on));
+      if(b.classList.contains('bm'))b.setAttribute('aria-label',on?'Remover dos salvos':'Salvar vaga');
+      var l=$('.lbl',b);if(l)l.textContent=on?'Salva':'Salvar';
+    });
+    $('#chip-salvas').textContent='Salvas ('+store.saved.length+')';
+  }
+
+  /* ---------- vagas (lista + detalhe) ---------- */
+  var sel=null,detailFor=null;
+  function fil(){
+    return {q:$('#f-q').value.trim(),loc:$('#f-loc').value.trim(),serv:$('#f-serv').value,orc:$('#f-orc').value,sort:$('#f-sort').value,
+      remoto:$('#chip-remoto').getAttribute('aria-pressed')==='true',novas:$('#chip-novas').getAttribute('aria-pressed')==='true',salvas:$('#chip-salvas').getAttribute('aria-pressed')==='true'};
+  }
+  function clearFilters(){
+    $('#f-q').value='';$('#f-loc').value='';$('#f-serv').value='';$('#f-orc').value='';$('#f-sort').value='recentes';
+    ['#chip-remoto','#chip-novas','#chip-salvas'].forEach(function(s){$(s).setAttribute('aria-pressed','false');});
+  }
+  function filtered(){
+    var f=fil();
+    var list=allPedidos().filter(function(p){
+      if(f.serv&&p.servico!==f.serv)return false;
+      if(f.orc&&p.orcamento!==f.orc)return false;
+      if(f.remoto&&!isRemote(p))return false;
+      if(f.novas&&!isNew(p))return false;
+      if(f.salvas&&!isSaved(p.id))return false;
+      if(f.loc&&norm(p.local).indexOf(norm(f.loc))<0)return false;
+      if(f.q){
+        var hay=norm([p.titulo,p.descricao,p.tipoNegocio,p.servico].join(' '));
+        if(!norm(f.q).split(/\s+/).filter(Boolean).every(function(w){return hay.indexOf(w)>-1;}))return false;
+      }
+      return true;
+    });
+    if(f.sort==='orcamento')list.sort(function(a,b){return (ORC_RANK[b.orcamento]-ORC_RANK[a.orcamento])||(b.ts-a.ts);});
+    return list;
+  }
+  function jobItem(p){
+    var btn=el('button',{class:'job-link',type:'button',text:p.titulo});
+    btn.addEventListener('click',function(){select(p.id,true);});
+    return el('li',{class:'jitem','data-id':p.id,'aria-current':String(p.id===sel)},[
+      logo(p.tipoNegocio,p.id),
+      el('div',{class:'j-main'},[
+        el('h3',{class:'j-title'},[btn]),
+        el('p',{class:'j-co',text:p.tipoNegocio+' · '+p.local}),
+        el('p',{class:'j-meta',text:p.orcamento+' · '+p.prazo}),
+        el('div',{class:'j-foot'},[
+          isNew(p)&&el('span',{class:'badge badge-new',text:'Novo'}),
+          el('span',{text:ago(p.ts)}),
+
+          p.mine&&el('span',{class:'badge badge-mine',text:'seu pedido'})
+        ])
+      ]),
+      bmButton(p.id)
+    ]);
+  }
+  function renderPedidos(){
+    var f=fil(),list=filtered(),ul=$('#jlist');
+    ul.replaceChildren();
+    var active=!!(f.q||f.loc||f.serv||f.orc||f.remoto||f.novas||f.salvas);
+    $('#f-clear').hidden=!active;
+    $('#pedidos-count').textContent=list.length+(list.length===1?' vaga':' vagas')+(active?' com esses filtros':' abertas');
+    if(!list.some(function(p){return p.id===sel;}))sel=list.length?list[0].id:null;
+    if(!list.length){
+      var clear=el('button',{class:'btn btn-sm',type:'button',text:'Limpar filtros'});
+      clear.addEventListener('click',function(){clearFilters();renderPedidos();});
+      ul.append(el('li',{class:'empty'},[el('p',{text:active?'Nenhuma vaga corresponde à busca.':'Ainda não há vagas abertas.'}),active&&clear]));
+    }else list.forEach(function(p){ul.append(jobItem(p));});
+    if(sel!==detailFor)renderDetail();
+    syncSaved();
+  }
+  function select(id,open){
+    sel=id;
+    $$('#jlist .jitem').forEach(function(li){li.setAttribute('aria-current',String(Number(li.dataset.id)===id));});
+    renderDetail();
+    var d=$('#detail');d.scrollTop=0;
+    if(open&&mqMobile.matches){
+      $('#board').dataset.view='detail';
+      $('#board').scrollIntoView({block:'start'});
+    }
+  }
+  function renderDetail(){
+    var box=$('#detail');box.replaceChildren();
+    detailFor=sel;
+    var p=findPedido(sel);
+    if(!p){box.append(el('div',{class:'d-empty'},[el('code',{text:'$ selecione uma vaga'}),el('p',{text:'Os detalhes do pedido aparecem aqui.'})]));return;}
+    var contact=contactBox();
+    var save=el('button',{class:'btn','data-save':p.id,type:'button','aria-pressed':String(isSaved(p.id))},[icon('bm'),el('span',{class:'lbl',text:isSaved(p.id)?'Salva':'Salvar'})]);
+    save.addEventListener('click',function(){toggleSave(p.id);});
+    var acts=[revealBtn(contact,'pedidos',p.id),save];
+    if(p.mine){
+      var close=el('button',{class:'btn',type:'button',text:'Encerrar pedido'});
+      close.addEventListener('click',function(){closePedido(p.id,close);});
+      acts.push(close);
+    }
+    var back=el('button',{class:'back',type:'button'},[icon('back'),'Voltar às vagas']);
+    back.addEventListener('click',function(){
+      $('#board').dataset.view='list';
+      var cur=$('#jlist .jitem[aria-current="true"] .job-link');
+      if(cur){cur.focus({preventScroll:true});cur.scrollIntoView({block:'center'});}
+    });
+    var sim=allPedidos().filter(function(x){return x.id!==p.id&&x.servico===p.servico;});
+    if(!sim.length)sim=allPedidos().filter(function(x){return x.id!==p.id&&x.tipoNegocio===p.tipoNegocio;});
+    sim=sim.slice(0,3);
+    var simSec=null;
+    if(sim.length){
+      var ul=el('ul',{class:'sim'});
+      sim.forEach(function(x){
+        var b=el('button',{type:'button'},[logo(x.tipoNegocio,x.id,36),el('span',{},[el('b',{text:x.titulo}),el('small',{text:x.tipoNegocio+' · '+x.local})])]);
+        b.addEventListener('click',function(){select(x.id,false);});
+        ul.append(el('li',{},[b]));
+      });
+      simSec=el('div',{class:'d-sec'},[el('h4',{text:'Pedidos parecidos'}),ul]);
+    }
+    function fact(l,v){return el('div',{},[el('dt',{text:l}),el('dd',{text:v})]);}
+    box.append(
+      el('div',{class:'d-head'},[
+        back,
+        el('div',{class:'d-id'},[
+          logo(p.tipoNegocio,p.id,56),
+          el('div',{},[
+            el('h2',{class:'d-title',text:p.titulo}),
+            el('p',{class:'d-co',text:p.tipoNegocio+' · '+p.local+(isRemote(p)?'':' · presencial ou híbrido')}),
+            el('div',{class:'d-meta'},[
+              el('span',{class:'st',text:'aberto'}),el('span',{text:'#'+p.id}),el('span',{text:ago(p.ts)}),
+              isNew(p)&&el('span',{class:'badge badge-new',text:'Novo'}),
+
+              p.mine&&el('span',{class:'badge badge-mine',text:'seu pedido'})
+            ])
+          ])
+        ]),
+        el('div',{class:'d-act'},acts),
+        contact
+      ]),
+      el('div',{class:'d-body'},[
+        el('dl',{class:'facts'},[fact('Serviço',p.servico),fact('Orçamento',p.orcamento),fact('Prazo',p.prazo),fact('Local',p.local),fact('Modalidade',isRemote(p)?'Remoto':'Presencial ou híbrido'),fact('Publicado',ago(p.ts))]),
+        el('div',{class:'d-sec'},[el('h4',{text:'Sobre o pedido'}),el('p',{text:p.descricao})]),
+        el('div',{class:'d-sec'},[el('h4',{text:'Como propor'}),el('p',{text:'Clique em “Ver contato” e envie um exemplo de trabalho parecido, o prazo que você estima e o valor. Pedidos com proposta objetiva costumam ser respondidos primeiro.'})]),
+        photoView(p,'pedidos','Referência para '+p.titulo),
+        simSec
+      ])
+    );
+  }
+  function closePedido(id,button){
+    removeListing('pedidos',id,button,'Encerrar este pedido?','Pedido encerrado.');
+  }
+  /* ---------- empresa ---------- */
+  function renderMine(){
+    var ul=$('#mine-list');ul.replaceChildren();
+    var mine=allPedidos().filter(function(p){return p.mine;});
+    if(!mine.length){
+      ul.append(el('li',{class:'empty'},[el('code',{text:'$ nenhum pedido ainda'}),el('p',{text:'Quando você publicar, o pedido aparece aqui e na busca dos devs.'})]));
+      return;
+    }
+    mine.forEach(function(p){
+      var view=el('button',{class:'btn btn-sm',type:'button',text:'Ver na busca'});
+      view.addEventListener('click',function(){clearFilters();renderPedidos();select(p.id,true);go('dev');});
+      var close=el('button',{class:'btn btn-sm',type:'button',text:'Encerrar'});
+      close.addEventListener('click',function(){closePedido(p.id,close);});
+      ul.append(el('li',{class:'mrow'},[
+        logo(p.tipoNegocio,p.id,40),
+        el('div',{class:'mr-main'},[el('p',{class:'mr-t',text:p.titulo}),el('p',{class:'mr-m',text:'#'+p.id+' · aberto · '+ago(p.ts)})]),
+        el('div',{class:'mr-a'},[view,close])
+      ]));
+    });
+  }
+  function renderMini(){
+    var ul=$('#mini-list');ul.replaceChildren();
+    if(!allServicos().length)ul.append(el('li',{class:'empty',text:'Ainda não há anúncios de devs.'}));
+    allServicos().slice(0,3).forEach(function(o){
+      var b=el('button',{type:'button'},[logo(o.nome,o.id,40,true),el('span',{},[el('b',{text:o.titulo}),el('small',{text:o.nome+' · a partir de '+money(o.preco)})])]);
+      b.addEventListener('click',function(){go('empresa-devs');});
+      ul.append(el('li',{class:'mini'},[b]));
+    });
+  }
+
+  /* ---------- devs ---------- */
+  function devCard(o){
+    var contact=contactBox();
+    var acts=[revealBtn(contact,'servicos',o.id)];
+    if(o.mine){
+      var rm=el('button',{class:'btn',type:'button',text:'Remover'});
+      rm.addEventListener('click',function(){
+        removeListing('servicos',o.id,rm,'Remover este anúncio?','Anúncio removido.');
+      });
+      acts.push(rm);
+    }
+    var link=(o.portfolio&&o.portfolio.indexOf('https://')===0)?el('a',{href:o.portfolio,target:'_blank',rel:'noopener noreferrer',text:'Portfólio'}):null;
+    return el('article',{class:'dcard'},[
+      el('div',{class:'dc-top'},[
+        logo(o.nome,o.id,44,true),
+        el('div',{},[el('p',{class:'dc-who',text:o.nome}),el('p',{class:'dc-sub',text:ago(o.ts)})]),
+
+        o.mine&&el('span',{class:'badge badge-mine',style:'margin-left:auto',text:'seu anúncio'})
+      ]),
+      el('h3',{text:o.titulo}),
+      el('p',{class:'d',text:o.descricao}),
+      el('div',{class:'tags'},[el('span',{class:'tag tag-a',text:o.servico})].concat((o.stack||[]).map(function(s){return el('span',{class:'tag',text:s});}))),
+      photoView(o,'servicos','Exemplo de trabalho de '+o.nome),
+      el('div',{class:'dc-foot'},[
+        el('div',{class:'price'},[el('small',{text:'a partir de'}),money(o.preco)]),
+        el('div',{class:'pz'},['prazo médio',el('br'),o.prazo]),
+        link
+      ]),
+      el('div',{class:'d-act'},acts),
+      contact
+    ]);
+  }
+  function renderDevs(){
+    var q=$('#d-q').value.trim(),s=$('#d-serv').value;
+    var list=allServicos().filter(function(o){
+      if(s&&o.servico!==s)return false;
+      if(!q)return true;
+      var hay=norm([o.nome,o.titulo,o.descricao,o.servico,(o.stack||[]).join(' ')].join(' '));
+      return norm(q).split(/\s+/).filter(Boolean).every(function(w){return hay.indexOf(w)>-1;});
+    });
+    $('#devs-count').textContent=list.length+(list.length===1?' anúncio':' anúncios');
+    var box=$('#devs-list');box.replaceChildren();
+    if(!list.length)box.append(el('div',{class:'empty box',style:'grid-column:1/-1'},[el('code',{text:'$ nenhum dev encontrado'}),el('p',{text:'Tente outra tecnologia ou remova o filtro de serviço.'})]));
+    else list.forEach(function(o){box.append(devCard(o));});
+  }
+  function renderMyAds(){
+    var box=$('#my-ads');box.replaceChildren();
+    var mine=allServicos().filter(function(p){return p.mine;});
+    if(!mine.length){
+      box.append(el('div',{class:'empty'},[el('code',{text:'$ nenhum anúncio ainda'}),el('p',{text:'Publique o formulário ao lado e seu anúncio aparece aqui e na busca das empresas.'})]));
+      return;
+    }
+    var wrap=el('div',{style:'display:grid;gap:12px;padding:14px'});
+    mine.forEach(function(o){wrap.append(devCard(o));});
+    box.append(wrap);
+  }
+
+  function renderAll(){renderPedidos();renderMine();renderMini();renderDevs();renderMyAds();}
+
+  /* ---------- conexão e formulários ---------- */
+  var loaded=false,pending=0,revision=0,refreshing=false;
+  var forms=[['#form-pedido','pedidos'],['#form-servico','servicos']];
+
+  async function api(path,options){
+    var response;
+    try{
+      response=await fetch('/api'+path,Object.assign({signal:AbortSignal.timeout(15000)},options));
+    }catch(error){throw new Error('A conexão com o DeskDev falhou. Tente novamente.');}
+    var data=await response.json().catch(function(){return null;});
+    if(!response.ok||!data)throw new Error(data?.erro||'Não foi possível acessar o DeskDev agora.');
+    return data;
+  }
+  function syncForms(){
+    forms.forEach(function(entry){
+      var f=$(entry[0]);
+      $('button[type=submit]',f).disabled=!loaded||f.getAttribute('aria-busy')==='true';
+    });
+  }
+  var accountName=null, accountHasAvatar=false, createMode=false;
+  var accountDialog=$('#account-dialog'), accountForm=$('#account-form');
+  function setAccountMode(create){
+    createMode=create;
+    $('#signup-email').hidden=!create;
+    $('#account-email').disabled=!create;
+    $('#account-email').required=create;
+    $('label[for="account-name"]').textContent=create?'Nome de usuário':'Usuário ou e-mail';
+    $('#account-name').maxLength=create?32:254;
+    if(create)$('#account-name').pattern='[A-Za-z0-9_.\\-]{3,32}';
+    else $('#account-name').removeAttribute('pattern');
+    $('#account-title').textContent=create?'Crie sua conta':'Entre na sua conta';
+    $('#account-submit').textContent=create?'Criar conta':'Entrar';
+    $('#account-switch').textContent=create?'Já tenho conta':'Criar conta';
+    $('#account-password').autocomplete=create?'new-password':'current-password';
+    $('#account-message').textContent='';
+  }
+  function syncAccount(name,hasAvatar,updated=false){
+    accountName=name;
+    accountHasAvatar=Boolean(hasAvatar);
+    $('#account-label').textContent=name?'Meu perfil':'Entrar';
+    $('#signup-btn').hidden=Boolean(name);
+    $('#profile-name').textContent=name?'@'+name:'';
+    $$('.avatar-editor').forEach(function(editor){
+      editor.hidden=!name;
+      $('.avatar-remove',editor).hidden=!accountHasAvatar;
+    });
+    const url='/api/conta/foto?v='+Date.now();
+    for(const img of [$('#nav-avatar'),$('#profile-image')]){
+      if(img.id==='profile-image'&&!profileForm.hidden&&!updated)continue;
+      img.hidden=!accountHasAvatar;
+      if(!accountHasAvatar)img.removeAttribute('src');
+      else if(updated||!img.hasAttribute('src'))img.src=url;
+    }
+  }
+  $('#signup-btn').onclick=function(){setAccountMode(true);accountDialog.showModal();};
+  $('#account-switch').onclick=function(){setAccountMode(!createMode);};
+  $('#guest').onclick=function(){accountDialog.close();};
+  accountDialog.addEventListener('close',function(){
+    accountForm.reset();setAccountMode(false);
+
+  });
+  const profileDialog=$('#profile-dialog'), profileForm=$('#profile-form');
+  $('#account-btn').onclick=function(){
+    if(accountName){openProfile();return;}
+    setAccountMode(false);accountDialog.showModal();
+  };
+  const profileLabels={
+    dev:{name:'Nome de exibição',headline:'Título profissional',about:'Sobre mim',skills:'Competências e tecnologias',experience:'Experiência e projetos',education:'Formação e cursos',website:'Portfólio'},
+    empresa:{name:'Nome da empresa',headline:'Segmento de atuação',about:'Sobre a empresa',skills:'Especialidades',experience:'Projetos e realizações',education:'Certificações e reconhecimentos',website:'Site da empresa'}
+  };
+  let profileRecord=null, removePhoto=false, profileRequest=0;
+  const photoInput=$('#pr-photo'), preview=$('#profile-image');
+  function showPortrait(){
+    preview.hidden=!accountHasAvatar;
+    if(accountHasAvatar)preview.src='/api/conta/foto?v='+Date.now();
+    else preview.removeAttribute('src');
+  }
+  function viewProfile(){
+    const p=profileRecord?.profile||{}, labels=profileLabels[p.role]||profileLabels.dev;
+    $('#professional-name').textContent=p.name||accountName;
+    $('#professional-headline').textContent=p.headline||'';
+    $('#profile-initial').textContent=initials(p.name||accountName,true);
+    $('#profile-view').hidden=false;
+    profileForm.hidden=true;
+    const details=$('#professional-details'); details.replaceChildren();
+    function section(title,content){
+      if(content)details.append(el('section',{},[el('h4',{text:title}),typeof content==='string'?el('p',{text:content}):content]));
+    }
+    if(p.role)section('Tipo de perfil',p.role==='empresa'?'Empresa':'Desenvolvedor(a)');
+    section('Localização',p.location);
+    for(const field of ['about','skills','experience','education'])section(labels[field],p[field]);
+    if(p.website)section(labels.website,el('a',{href:p.website,target:'_blank',rel:'noopener noreferrer',text:p.website}));
+    section('E-mail da conta',profileRecord?.email);
+    showPortrait();
+  }
+  async function openProfile(){
+    const request=++profileRequest;
+    profileRecord=null;viewProfile();profileDialog.showModal();
+    $('#edit-profile').disabled=true;
+    $('#profile-status').textContent='Carregando perfil…';
+    try{
+      const record=await api('/conta/perfil');
+      if(request!==profileRequest)return;
+      profileRecord=record;accountHasAvatar=record.hasAvatar;
+      viewProfile();$('#edit-profile').disabled=false;$('#profile-status').textContent='';
+    }catch(error){if(request===profileRequest)$('#profile-status').textContent=error.message;}
+  }
+  function labelProfile(){
+    const labels=profileLabels[profileForm.elements.role.value];
+    $$('[data-pr]',profileForm).forEach(node=>node.textContent=labels[node.dataset.pr]);
+  }
+  profileForm.elements.role.onchange=labelProfile;
+  $('#edit-profile').onclick=function(){
+    const p=profileRecord.profile;
+    profileForm.reset();removePhoto=false;
+    profileForm.elements.role.value=p.role||($('#panel-empresa').hidden?'dev':'empresa');
+    for(const key of ['name','headline','location','about','skills','experience','education','website']){
+      profileForm.elements[key].value=p[key]||(key==='name'?accountName:'');
+    }
+    labelProfile();
+    $('#pr-remove').hidden=!accountHasAvatar;
+    $('#profile-status').textContent='';
+    $('#profile-view').hidden=true;profileForm.hidden=false;
+    profileForm.elements.name.focus();
+  };
+  let previewVersion=0;
+  photoInput.onchange=async function(){
+    const version=++previewVersion;
+    try{
+      const foto=await preparePhoto(photoInput.files[0],320,160000);
+      if(version!==previewVersion)return;
+      removePhoto=false;
+      if(foto){preview.src='data:image/jpeg;base64,'+foto;preview.hidden=false;}
+      else showPortrait();
+      $('#pr-remove').hidden=!foto&&!accountHasAvatar;$('#profile-status').textContent='';
+    }catch(error){if(version===previewVersion){photoInput.value='';showPortrait();$('#profile-status').textContent=error.message;}}
+  };
+  $('#pr-remove').onclick=function(){previewVersion++;removePhoto=true;photoInput.value='';preview.hidden=true;$('#pr-remove').hidden=true;};
+  $('#cancel-profile').onclick=function(){previewVersion++;$('#profile-status').textContent='';viewProfile();};
+  profileForm.onsubmit=async function(event){
+    event.preventDefault();
+    const btn=$('button[type=submit]',profileForm);
+    if(btn.disabled)return;
+    btn.disabled=true;
+    const request=profileRequest;
+    try{
+      const profile=Object.fromEntries(new FormData(profileForm));
+      const body={profile,version:profileRecord.version};
+      if(removePhoto)body.foto=null;
+      else if(photoInput.files.length)body.foto=await preparePhoto(photoInput.files[0],320,160000);
+      const result=await api('/conta/perfil',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      if(request!==profileRequest)return;
+      profileRecord={...profileRecord,...result};
+      syncAccount(accountName,result.hasAvatar,true);viewProfile();
+      $('#profile-status').textContent='Perfil atualizado.';
+    }catch(error){if(request===profileRequest)$('#profile-status').textContent=error.message;}
+    finally{btn.disabled=false;}
+  };
+  $('#close-profile').onclick=function(){profileDialog.close();};
+  profileDialog.addEventListener('close',function(){profileRequest++;previewVersion++;profileForm.reset();$('#profile-status').textContent='';});
+  $('#logout').onclick=async function(){
+    try{await api('/conta/sair',{method:'POST'});location.reload();}catch(error){$('#profile-status').textContent=error.message;}
+  };
+  $$('.avatar-editor').forEach(function(editor){
+    const file=$('input',editor), remove=$('button',editor), status=$('[role=status]',editor);
+    async function savePhoto(clear){
+      if(!clear&&!file.files.length)return;
+      file.disabled=remove.disabled=true;
+      status.textContent='Salvando…';
+      try{
+        const foto=clear?null:await preparePhoto(file.files[0],320,160000);
+        const result=await api('/conta/foto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({foto})});
+        syncAccount(accountName,result.hasAvatar,true);
+        status.textContent=clear?'Foto removida.':'Foto de perfil salva.';
+      }catch(error){status.textContent=error.message;}
+      finally{file.value='';file.disabled=remove.disabled=false;}
+    }
+    file.addEventListener('change',()=>savePhoto(false));
+    remove.addEventListener('click',()=>savePhoto(true));
+  });
+  accountForm.addEventListener('submit',async function(e){
+    e.preventDefault();
+    const submit=$('#account-submit');
+    if(submit.disabled)return;
+    submit.disabled=true;
+    try{
+      const data=Object.fromEntries(new FormData(accountForm));
+      await api('/conta/'+(createMode?'criar':'entrar'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+      location.reload();
+    }catch(error){$('#account-message').textContent=error.message;}
+    finally{submit.disabled=false;}
+  });
+  async function refresh(){
+    if(refreshing||pending)return;
+    refreshing=true;
+    var before=revision;
+    try{
+      var data=await api('/publicacoes');
+      if(pending||before!==revision)return;
+      var changed=JSON.stringify([store.pedidos,store.servicos])!==JSON.stringify([data.pedidos,data.servicos]);
+      store.pedidos=data.pedidos;
+      store.servicos=data.servicos;
+      if(!loaded||changed){detailFor=undefined;renderAll();}
+      syncAccount(data.username,data.hasAvatar);
+      loaded=true;
+      $('#connection').hidden=true;
+    }catch(error){
+      $('#connection-msg').textContent=error.message;
+      $('#retry').hidden=false;
+      $('#connection').hidden=false;
+    }finally{refreshing=false;syncForms();}
+  }
+  async function removeListing(kind,id,button,question,success){
+    if(button.disabled||!confirm(question))return;
+    button.disabled=true;
+    pending++;revision++;
+    try{
+      await api('/'+kind+'/'+id,{method:'DELETE'});
+      store[kind]=store[kind].filter(function(item){return item.id!==id;});
+      if(kind==='pedidos'){store.saved=store.saved.filter(function(value){return value!==id;});persist();}
+      renderAll();toast(success);
+    }catch(error){toast(error.message);}
+    finally{pending--;button.disabled=false;}
+  }
+  forms.forEach(function(entry){
+    var f=$(entry[0]),kind=entry[1],lastBody,lastKey;
+    f.addEventListener('submit',async function(e){
+      e.preventDefault();
+      if(!loaded||f.getAttribute('aria-busy')==='true')return;
+      var data=Object.fromEntries(new FormData(f));
+      data.consent=data.consent==='on';
+      if(kind==='servicos')data.preco=Number(data.preco);
+      f.setAttribute('aria-busy','true');
+      pending++;revision++;
+      syncForms();
+      try{
+        data.foto=await preparePhoto(data.foto);
+      var body=JSON.stringify(data);
+      if(body!==lastBody){lastBody=body;lastKey=crypto.randomUUID();}
+        var record=await api('/'+kind,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':lastKey},body:body});
+        store[kind]=[record].concat(store[kind].filter(function(item){return item.id!==record.id;})).sort(function(a,b){return b.id-a.id;});
+        lastBody=undefined;
+        f.reset();
+        renderAll();
+        toast(kind==='pedidos'?'Pedido publicado. Ele já aparece nas vagas.':'Anúncio publicado. Ele já aparece para as empresas.');
+        $(kind==='pedidos'?'#mine-block':'#my-ads').scrollIntoView({behavior:reduced()?'auto':'smooth',block:'nearest'});
+      }catch(error){toast(error.message);}
+      finally{pending--;f.removeAttribute('aria-busy');syncForms();}
+    });
+  });
+  $('#retry').addEventListener('click',refresh);
+  window.addEventListener('focus',refresh);
+  setInterval(function(){if(!document.hidden)refresh();},45000);
+
+  /* ---------- tema e cor ---------- */
+  var root=document.documentElement;
+  function effectiveTheme(){return root.dataset.theme||(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}
+  function syncThemeIcon(){var dark=effectiveTheme()==='dark';$('#ic-sun').hidden=!dark;$('#ic-moon').hidden=dark;}
+  function applyPrefs(){
+    root.dataset.accent=store.accent;
+    if(store.theme)root.dataset.theme=store.theme;else delete root.dataset.theme;
+    syncThemeIcon();
+  }
+  $('#theme-btn').addEventListener('click',function(){store.theme=effectiveTheme()==='dark'?'light':'dark';persist();applyPrefs();});
+  try{window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',syncThemeIcon);}catch(e){}
+  ACCENTS.forEach(function(a){
+    var inp=el('input',{type:'radio',name:'accent',value:a.id,'aria-label':a.nome});
+    inp.checked=a.id===store.accent;
+    inp.addEventListener('change',function(){store.accent=a.id;persist();applyPrefs();});
+    var dot=el('span',{class:'sw','aria-hidden':'true'});dot.style.setProperty('--sw',a.sw);
+    $('#swatches').append(el('label',{title:a.nome},[inp,dot]));
+  });
+
+  /* ---------- abas e rotas por hash ---------- */
+  var ROUTES={'empresa':{tab:'empresa',sub:'publicar'},'empresa-devs':{tab:'empresa',sub:'devs'},'dev':{tab:'dev',sub:'vagas'},'dev-servicos':{tab:'dev',sub:'anunciar'}};
+  function setSel(b,on){b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;}
+  function route(moveFocus){
+    const key=location.hash.slice(1);
+    const current=Object.hasOwn(ROUTES,key)?ROUTES[key]:null;
+    const area=current?.tab||'inicio';
+    $('#inicio').hidden=Boolean(current);
+    $('#panels').hidden=!current;
+    for(const link of $$('.site-nav a')){
+      if(link.dataset.area===area)link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+    $('#panel-empresa').hidden=area!=='empresa';
+    $('#panel-dev').hidden=area!=='dev';
+    ['publicar','devs','vagas','anunciar'].forEach(function(sub){
+      const active=sub===current?.sub;
+      setSel($('#sub-'+sub),active);
+      $('#view-'+sub).hidden=!active;
+    });
+    document.title=current?$('#sub-'+current.sub).textContent+' · DeskDev':'DeskDev';
+    if(moveFocus){
+      const target=current?$('#sub-'+current.sub):$('#home-title');
+      target.focus({preventScroll:true});
+      window.scrollTo({top:0,behavior:'instant'});
+    }
+  }
+  $$('[data-go]').forEach(function(b){b.addEventListener('click',function(){go(b.dataset.go);});});
+  $$('[role=tablist]').forEach(function(list){
+    list.addEventListener('keydown',function(e){
+      if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
+      var tabs=$$('[role=tab]',list),i=tabs.indexOf(document.activeElement);
+      if(i<0)return;
+      var n=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];
+      n.focus();n.click();
+    });
+  });
+  window.addEventListener('hashchange',function(){route(true);});
+
+  /* ---------- início ---------- */
+  SERVICOS.forEach(function(s,i){
+    $('#p-servicos').append(el('label',{class:'chip'},[el('input',{type:'radio',name:'servico',value:s,required:i===0}),el('span',{text:s})]));
+  });
+  NEGOCIOS.forEach(function(n){$('#tipos-negocio').append(el('option',{value:n}));});
+  fillSelect($('#p-orc'),ORCAMENTOS,'Escolha uma faixa');
+  fillSelect($('#f-serv'),SERVICOS,'Todos os serviços');
+  fillSelect($('#f-orc'),ORCAMENTOS,'Qualquer orçamento');
+  fillSelect($('#d-serv'),SERVICOS,'Todos os serviços');
+  fillSelect($('#s-servico'),SERVICOS,'Escolha o serviço');
+
+  ['#f-q','#f-loc'].forEach(function(s){$(s).addEventListener('input',renderPedidos);});
+  ['#f-serv','#f-orc','#f-sort'].forEach(function(s){$(s).addEventListener('change',renderPedidos);});
+  ['#chip-remoto','#chip-novas','#chip-salvas'].forEach(function(s){
+    $(s).addEventListener('click',function(){var b=$(s);b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'));renderPedidos();});
+  });
+  $('#f-clear').addEventListener('click',function(){clearFilters();renderPedidos();});
+  $('#search-form').addEventListener('submit',function(e){e.preventDefault();renderPedidos();$('#board').scrollIntoView({behavior:reduced()?'auto':'smooth',block:'start'});});
+  $('#d-q').addEventListener('input',renderDevs);
+  $('#d-serv').addEventListener('change',renderDevs);
+
+  applyPrefs();
+  syncForms();
+  route(false);
+  refresh();
+})();
+
