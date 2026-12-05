@@ -38,12 +38,11 @@
     accent: ACCENTS.some(function(a){return a.id===prefs.accent;}) ? prefs.accent : 'violeta',
     theme: ['light','dark'].includes(prefs.theme) ? prefs.theme : null,
     saved: Array.isArray(prefs.saved) ? prefs.saved : [],
-    backgroundMotion: typeof prefs.backgroundMotion==='boolean' ? prefs.backgroundMotion : null,
     pedidos: [],
     servicos: []
   };
   function persist(){
-    try{localStorage.setItem(KEY,JSON.stringify({accent:store.accent,theme:store.theme,saved:store.saved,backgroundMotion:store.backgroundMotion}));}catch(e){}
+    try{localStorage.setItem(KEY,JSON.stringify({accent:store.accent,theme:store.theme,saved:store.saved}));}catch(e){}
   }
   function allPedidos(){return store.pedidos;}
   function allServicos(){return store.servicos;}
@@ -1067,7 +1066,7 @@
   };
   splineDialog.addEventListener('close',function(){splineFrame.removeAttribute('src');});
 
-  const wave=$('#home-wave'), waveToggle=$('#home-wave-toggle');
+  const wave=$('#home-wave');
   const waveContext=wave.getContext('2d');
   if(waveContext&&'ResizeObserver' in window&&'IntersectionObserver' in window){
     const waveMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -1077,8 +1076,11 @@
     function drawWave(){
       waveContext.clearRect(0,0,waveWidth,waveHeight);
       const hue=253+35*Math.sin(wavePhase*.94);
-      const ribbons=waveWidth<640?14:23;
-      const horizon=waveWidth<640?.32:.37;
+      const narrow=waveWidth<640;
+      const ribbons=narrow?16:23;
+      const horizon=narrow ? .38 : .37;
+      const fieldHeight=narrow?Math.min(waveHeight,Math.max(430,window.innerHeight*.84)):waveHeight;
+      const amplitudeScale=waveMotion.matches ? .55 : 1;
       for(let row=0;row<ribbons;row++){
         const depth=row/(ribbons-1);
         const perspective=.73+depth*.52;
@@ -1096,7 +1098,7 @@
           const swell=Math.sin(across*8.6-depth*3.7-wavePhase)*.18;
           const ripple=Math.sin(across*14.2+depth*2.5+wavePhase*.61)*.036;
           const x=waveWidth*(.53+(across-.5)*1.33*perspective+depth*.13);
-          const y=waveHeight*(horizon+depth*.35-(across-.5)*.27+(swell+ripple)*amplitude*perspective);
+          const y=fieldHeight*(horizon+depth*.35-(across-.5)*.27+(swell+ripple)*amplitude*perspective*amplitudeScale);
           if(column===0)waveContext.moveTo(x,y);
           else waveContext.lineTo(x,y);
         }
@@ -1107,19 +1109,15 @@
     function animateWave(now){
       const elapsed=now-waveLastTime;
       if(elapsed>=32){
-        wavePhase+=Math.min(elapsed,65)*.0011;
+        const speed=waveMotion.matches ? .0007 : .00125;
+        wavePhase+=Math.min(elapsed,65)*speed;
         waveLastTime=now;
         drawWave();
       }
       waveFrame=requestAnimationFrame(animateWave);
     }
-    function waveEnabled(){
-      return store.backgroundMotion??!waveMotion.matches;
-    }
     function syncWave(){
-      const enabled=waveEnabled();
-      waveToggle.textContent=enabled?'Pausar animação':'Animar fundo';
-      const animate=waveVisible&&!document.hidden&&enabled;
+      const animate=waveVisible&&!document.hidden;
       if(animate&&!waveFrame){
         waveLastTime=performance.now();
         waveFrame=requestAnimationFrame(animateWave);
@@ -1127,6 +1125,11 @@
         cancelAnimationFrame(waveFrame);
         waveFrame=0;
       }
+    }
+    function resumeWave(){
+      cancelAnimationFrame(waveFrame);
+      waveFrame=0;
+      syncWave();
     }
     new ResizeObserver(function([entry]){
       const {width,height}=entry.contentRect;
@@ -1143,15 +1146,8 @@
       waveVisible=entry.isIntersecting;
       syncWave();
     }).observe(wave);
-    waveToggle.hidden=false;
-    waveToggle.addEventListener('click',function(){
-      store.backgroundMotion=!waveEnabled();
-      persist();
-      syncWave();
-    });
-    waveMotion.addEventListener?.('change',syncWave);
-    document.addEventListener('visibilitychange',syncWave);
-    syncWave();
+    document.addEventListener('visibilitychange',resumeWave);
+    window.addEventListener('pageshow',resumeWave);
   }
 
   const springCursor=$('#cursor-spring');
