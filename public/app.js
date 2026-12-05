@@ -1059,6 +1059,13 @@
   $('#d-q').addEventListener('input',editServiceSearch);
   $('#d-serv').addEventListener('change',editServiceSearch);
 
+  const splineDialog=$('#spline-dialog'), splineFrame=$('#spline-frame');
+  $('#open-spline').onclick=function(){
+    splineFrame.src='/index.html?visual=spline';
+    splineDialog.showModal();
+  };
+  splineDialog.addEventListener('close',function(){splineFrame.removeAttribute('src');});
+
   const scene=$('.home-scene');
   const sceneMotion=window.matchMedia('(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)');
   let sceneFrame=0;
