@@ -368,14 +368,6 @@ export default {
         return json({erro: 'Não foi possível concluir agora. Tente novamente.'}, 503);
       }
     }
-    if(url.pathname==='/index.html'&&url.searchParams.get('visual')==='spline'){
-      if(request.method!=='GET'&&request.method!=='HEAD')return new Response(null,{status:405,headers});
-      return new Response(request.method==='HEAD'?null:assets.spline.body,{headers:{
-        ...headers,'Content-Type':assets.spline.type,'Cache-Control':'no-cache',
-        'X-Frame-Options':'SAMEORIGIN',
-        'Content-Security-Policy':"default-src 'none'; script-src https://cdn.spline.design 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob: https://cdn.spline.design https://prod.spline.design; connect-src https://cdn.spline.design https://prod.spline.design https://fonts.gstatic.com https://unpkg.com/@splinetool/runtime@2.0.229/build/; worker-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; sandbox allow-scripts"
-      }});
-    }
     const asset = Object.hasOwn(assets, url.pathname) && assets[url.pathname];
     if (!asset) return new Response('Página indisponível.', {status: 404, headers});
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, {status: 405, headers});

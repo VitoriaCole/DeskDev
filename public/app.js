@@ -1059,13 +1059,6 @@
   $('#d-q').addEventListener('input',editServiceSearch);
   $('#d-serv').addEventListener('change',editServiceSearch);
 
-  const splineDialog=$('#spline-dialog'), splineFrame=$('#spline-frame');
-  $('#open-spline').onclick=function(){
-    splineFrame.src='/index.html?visual=spline';
-    splineDialog.showModal();
-  };
-  splineDialog.addEventListener('close',function(){splineFrame.removeAttribute('src');});
-
   const wave=$('#home-wave');
   const waveContext=wave.getContext('2d');
   if(waveContext&&'ResizeObserver' in window&&'IntersectionObserver' in window){
