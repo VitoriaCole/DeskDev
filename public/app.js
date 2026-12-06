@@ -461,6 +461,7 @@
     $('#account-submit').textContent=create?'Criar conta':'Entrar';
     $('#account-switch').textContent=create?'Já tenho conta':'Criar conta';
     $('#account-password').autocomplete=create?'new-password':'current-password';
+    $('#forgot-password').hidden=create;
     $('#account-message').textContent='';
   }
   function syncAccount(name,hasAvatar,updated=false){
@@ -489,6 +490,85 @@
     accountForm.reset();setAccountMode(false);
 
   });
+  const recoveryDialog=$('#recovery-dialog'), recoveryRequest=$('#recovery-request'), recoveryReset=$('#recovery-reset');
+  const recoveryMessage=$('#recovery-message'), recoveryResend=$('#recovery-resend'), recoveryLogin=$('#recovery-login');
+  let resetToken='', recoveryView=0;
+  function openRecovery(token='',email=''){
+    recoveryView++;
+    resetToken=token;
+    recoveryRequest.reset();
+    recoveryReset.reset();
+    $('#recovery-title').textContent=token?'Escolha uma nova senha':'Recuperar senha';
+    recoveryRequest.hidden=Boolean(token);
+    recoveryReset.hidden=!token;
+    recoveryResend.hidden=!token;
+    recoveryMessage.textContent='';
+    $('#recovery-email').value=email;
+    if(accountDialog.open)accountDialog.close();
+    if(!recoveryDialog.open)recoveryDialog.showModal();
+    $(token?'#recovery-password':'#recovery-email').focus();
+  }
+  $('#forgot-password').onclick=function(){
+    const email=$('#account-name').value.trim();
+    openRecovery('',email.includes('@')?email:'');
+  };
+  recoveryResend.onclick=function(){openRecovery();};
+  recoveryLogin.onclick=function(){
+    recoveryDialog.close();
+    setAccountMode(false);
+    accountDialog.showModal();
+  };
+  recoveryDialog.addEventListener('close',function(){
+    if(recoveryDialog.open)return;
+    resetToken='';
+    recoveryReset.reset();
+    recoveryRequest.reset();
+  });
+  recoveryDialog.addEventListener('submit',async function(event){
+    event.preventDefault();
+    const form=event.target;
+    const resetting=form===recoveryReset;
+    const submit=$('button[type=submit]',form);
+    if(submit.disabled)return;
+    const data=Object.fromEntries(new FormData(form));
+    if(resetting&&data.password!==data.confirmation){
+      recoveryMessage.textContent='As senhas precisam ser iguais.';
+      $('#recovery-confirm').focus();
+      return;
+    }
+    const view=recoveryView;
+    const path=resetting?'/conta/redefinir-senha':'/conta/recuperar-senha';
+    const body=resetting?{token:resetToken,password:data.password}:{email:data.email};
+    submit.disabled=true;
+    recoveryMessage.textContent=resetting?'Salvando a nova senha…':'Solicitando o link…';
+    try{
+      await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      if(resetting){syncAccount(null,false,true);refresh();}
+      if(!recoveryDialog.open||view!==recoveryView)return;
+      recoveryMessage.textContent=resetting?'Senha atualizada. Entre com a nova senha.':
+        'Se o e-mail estiver cadastrado, você receberá um link. Confira também a caixa de spam.';
+      if(resetting){
+        resetToken='';
+        recoveryReset.reset();
+        recoveryReset.hidden=true;
+        recoveryResend.hidden=true;
+        $('#recovery-title').textContent='Senha atualizada';
+        recoveryLogin.focus();
+      }
+    }catch(error){
+      if(recoveryDialog.open&&view===recoveryView)recoveryMessage.textContent=error.message;
+    }finally{submit.disabled=false;}
+  });
+  function openRecoveryLink(){
+    const prefix='#redefinir-senha/';
+    if(!location.hash.startsWith(prefix))return false;
+    const token=location.hash.slice(prefix.length);
+    history.replaceState(history.state,'',location.pathname+location.search);
+    const valid=/^[a-f0-9]{64}$/.test(token);
+    openRecovery(valid?token:'');
+    if(!valid)recoveryMessage.textContent='Link inválido. Solicite um novo link.';
+    return true;
+  }
   const profileDialog=$('#profile-dialog'), profileForm=$('#profile-form');
   $('#account-btn').onclick=function(){
     if(accountName){openProfile();return;}
@@ -1035,7 +1115,7 @@
       n.focus();n.click();
     });
   });
-  window.addEventListener('hashchange',function(){route(true);});
+  window.addEventListener('hashchange',function(){route(!openRecoveryLink());});
 
   /* ---------- início ---------- */
   SERVICOS.forEach(function(s,i){
@@ -1203,6 +1283,7 @@
 
   applyPrefs();
   syncForms();
+  openRecoveryLink();
   route(false);
   refresh();
 })();

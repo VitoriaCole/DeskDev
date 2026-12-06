@@ -47,6 +47,12 @@ if (!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE name='proposal_events'").
   try { sqlite.exec(migration); sqlite.exec('COMMIT'); }
   catch(error) { sqlite.exec('ROLLBACK'); throw error; }
 }
+if (!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE name='account_password_resets'").get()) {
+  const migration = await readFile(new URL('./drizzle/0007_password_resets.sql', import.meta.url), 'utf8');
+  sqlite.exec('BEGIN');
+  try { sqlite.exec(migration); sqlite.exec('COMMIT'); }
+  catch(error) { sqlite.exec('ROLLBACK'); throw error; }
+}
 const DB = {
   prepare(sql) {
     const statement = sqlite.prepare(sql);
@@ -75,7 +81,11 @@ createServer(async (incoming, outgoing) => {
       headers: incoming.headers,
       ...(!['GET', 'HEAD'].includes(method) && {body: Readable.toWeb(incoming), duplex: 'half'}),
     });
-    const result = await worker.fetch(request, {DB});
+    const result = await worker.fetch(request, {
+      DB,
+      BREVO_API_KEY:process.env.BREVO_API_KEY,
+      DESKDEV_RESET_FROM:process.env.DESKDEV_RESET_FROM
+    });
     outgoing.writeHead(result.status, Object.fromEntries(result.headers));
     if (result.body) Readable.fromWeb(result.body).pipe(outgoing);
     else outgoing.end();

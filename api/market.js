@@ -4,7 +4,7 @@ export default {
   async fetch(request) {
     const url = new URL(request.url);
     const route = url.searchParams.get('route') ?? url.pathname.replace(/^\/api\//, '');
-    if (!/^(propostas|conta\/(entrar|criar|sair|foto|perfil)|publicacoes|(pedidos|servicos)(\/\d+(\/(?:foto|contato))?)?)$/.test(route)) {
+    if (!/^(propostas|conta\/(entrar|criar|sair|foto|perfil|recuperar-senha|redefinir-senha)|publicacoes|(pedidos|servicos)(\/\d+(\/(?:foto|contato))?)?)$/.test(route)) {
       return new Response(null, {status: 404});
     }
     const method = request.method;

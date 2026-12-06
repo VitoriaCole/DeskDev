@@ -141,6 +141,72 @@ async function verifier(password,salt) {
   return Array.from(new Uint8Array(bits),b=>b.toString(16).padStart(2,'0')).join('');
 }
 
+const validEmail=value=>value.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+const validPassword=value=>typeof value==='string'&&value.length>=10&&value.length<=128;
+const resetLifetime=20*60*1000;
+const resetCooldown=5*60*1000;
+
+async function sendPasswordReset(db,env,email){
+  const now=Date.now();
+  const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+  const digest=await ownerDigest(token);
+  const account=await db.prepare(`INSERT INTO account_password_resets(digest,username,expires)
+    SELECT ?, a.username, ? FROM accounts a
+    WHERE a.email=? AND NOT EXISTS (
+      SELECT 1 FROM account_password_resets p WHERE p.username=a.username AND p.expires>?
+    ) RETURNING username`).bind(digest,now+resetLifetime,email,now+resetLifetime-resetCooldown).first();
+  if(!account)return;
+  await db.prepare(`DELETE FROM account_password_resets WHERE rowid IN (
+    SELECT rowid FROM account_password_resets WHERE expires<=? ORDER BY expires LIMIT 100
+  ) RETURNING digest`).bind(now).all();
+
+  const link='https://deskdev-dun.vercel.app/#redefinir-senha/'+token;
+  const response=await fetch('https://api.brevo.com/v3/smtp/email',{
+    method:'POST',
+    headers:{'api-key':env.BREVO_API_KEY,'Content-Type':'application/json'},
+    body:JSON.stringify({
+      sender:{name:'DeskDev',email:env.DESKDEV_RESET_FROM},
+      to:[{email}],
+      subject:'Redefina sua senha do DeskDev',
+      textContent:'Use este link para escolher uma nova senha no DeskDev:\n\n'+link+
+        '\n\nO link expira em 20 minutos. Se você não pediu a redefinição, ignore este e-mail.'
+    }),
+    signal:AbortSignal.timeout(8000)
+  });
+  await response.body?.cancel();
+  if(!response.ok)console.error('DeskDev: envio de recuperação recusado pelo provedor.',response.status);
+}
+
+async function passwordRecovery(request,db,env,url,action,context){
+  const body=await bodyJson(request,2048);
+  if(action==='recuperar-senha'){
+    const email=typeof body?.email==='string'?body.email.trim().toLowerCase():'';
+    if(!validEmail(email))throw new Invalid('Informe o e-mail cadastrado na sua conta.');
+    if(!env.BREVO_API_KEY||!validEmail(env.DESKDEV_RESET_FROM??''))
+      return json({erro:'O envio de recuperação está temporariamente indisponível. Tente mais tarde.'},503);
+    const send=sendPasswordReset(db,env,email).catch(()=>console.error('DeskDev: falha no envio de recuperação.'));
+    if(context?.waitUntil)context.waitUntil(send);
+    else await send;
+    return json({ok:true},202);
+  }
+
+  if(typeof body?.token!=='string'||!/^[a-f0-9]{64}$/.test(body.token))
+    throw new Invalid('Este link expirou ou já foi usado. Solicite outro.');
+  if(!validPassword(body.password))
+    throw new Invalid('Use uma senha de 10 a 128 caracteres.');
+
+  const digest=await ownerDigest(body.token);
+  const expired=()=>json({erro:'Este link expirou ou já foi usado. Solicite outro.'},400);
+  const active=await db.prepare('SELECT 1 FROM account_password_resets WHERE digest=? AND expires>?').bind(digest,Date.now()).first();
+  if(!active)return expired();
+  const salt=crypto.randomUUID();
+  const updated=await db.prepare(`UPDATE accounts SET salt=?,verifier=?,failures=0,retry_at=0
+    WHERE username=(SELECT username FROM account_password_resets WHERE digest=? AND expires>?) RETURNING username`)
+    .bind(salt,await verifier(body.password,salt),digest,Date.now()).first();
+  if(!updated)return expired();
+  return json({ok:true},200,{'Set-Cookie':cookie('',url,0)});
+}
+
 async function professionalProfile(request,db,url,session){
   const username=session && (await identity(db,'',session)).username;
   if(!username)return json({erro:'Entre para acessar seu perfil.'},401);
@@ -168,7 +234,7 @@ async function professionalProfile(request,db,url,session){
   return json({profile,version:row.profile_version,hasAvatar:Boolean(row.has_avatar)});
 }
 
-async function account(request,db,url,token) {
+async function account(request,db,url,token,env,context) {
   if(url.pathname==='/api/conta/perfil')return professionalProfile(request,db,url,token);
   if(url.pathname.endsWith('/foto')){
     const user=token && (await identity(db,'',token)).username;
@@ -191,33 +257,40 @@ async function account(request,db,url,token) {
     if(token)await db.prepare('DELETE FROM account_sessions WHERE digest=? RETURNING digest').bind(await ownerDigest(token)).first();
     return json({ok:true},200,{'Set-Cookie':cookie('',url,0)});
   }
+  if(action==='recuperar-senha'||action==='redefinir-senha')
+    return passwordRecovery(request,db,env,url,action,context);
   if(!['entrar','criar'].includes(action))return json({erro:'Operação indisponível.'},404);
   const body=await bodyJson(request,8192);
   let username=String(body?.username??'').trim().toLowerCase();
   const password=body?.password;
   const validName=/^[a-z0-9_.-]{3,32}$/.test(username);
-  const validEmail=value=>value.length<=254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-  if((!validName && (action==='criar'||!validEmail(username)))||typeof password!=='string'||password.length<10||password.length>128)
+  if((!validName && (action==='criar'||!validEmail(username)))||!validPassword(password))
     throw new Invalid('Use um usuário de 3 a 32 caracteres e uma senha de 10 a 128 caracteres.');
+  let checkedSalt;
   if(action==='criar'){
     const email=typeof body.email==='string'?body.email.trim().toLowerCase():'';
     if(!validEmail(email))throw new Invalid('Informe um e-mail válido para criar a conta.');
     const salt=crypto.randomUUID();
     const row=await db.prepare('INSERT INTO accounts(username,owner_key,salt,verifier,email) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING username').bind(username,crypto.randomUUID(),salt,await verifier(password,salt),email).first();
     if(!row)return json({erro:'O usuário ou e-mail já está cadastrado.'},409);
+    checkedSalt=salt;
   }else{
     const user=await db.prepare('SELECT username,salt,verifier,retry_at FROM accounts WHERE username=? OR email=?').bind(username,username).first();
     if(user)username=user.username;
     if(user?.retry_at>Date.now())return json({erro:'Aguarde alguns minutos para tentar novamente.'},429,{'Retry-After':String(Math.max(1,Math.ceil((user.retry_at-Date.now())/1000)))});
     const actual=await verifier(password,user?.salt??'deskdev-unknown-account');
     if(!user||actual!==user.verifier){
-      if(user)await db.prepare('UPDATE accounts SET failures=(failures+1)%6,retry_at=CASE WHEN failures>=5 THEN ? ELSE 0 END WHERE username=? RETURNING username').bind(Date.now()+300000,username).first();
+      if(user)await db.prepare('UPDATE accounts SET failures=(failures+1)%6,retry_at=CASE WHEN failures>=5 THEN ? ELSE 0 END WHERE username=? AND salt=? RETURNING username').bind(Date.now()+300000,username,user.salt).first();
       return json({erro:'Usuário ou senha incorretos.'},401);
     }
-    await db.prepare('UPDATE accounts SET failures=0,retry_at=0 WHERE username=? RETURNING username').bind(username).first();
+    checkedSalt=user.salt;
+    await db.prepare('UPDATE accounts SET failures=0,retry_at=0 WHERE username=? AND salt=? RETURNING username').bind(username,checkedSalt).first();
   }
   const fresh=crypto.randomUUID().replaceAll('-','');
-  await db.prepare('INSERT INTO account_sessions(digest,username,expires) VALUES(?,?,?) RETURNING digest').bind(await ownerDigest(fresh),username,Date.now()+2592000000).first();
+  const session=await db.prepare(`INSERT INTO account_sessions(digest,username,expires)
+    SELECT ?,username,? FROM accounts WHERE username=? AND salt=? RETURNING digest`)
+    .bind(await ownerDigest(fresh),Date.now()+2592000000,username,checkedSalt).first();
+  if(!session)return json({erro:'Usuário ou senha incorretos.'},401);
   if(token){
     await db.prepare('DELETE FROM account_sessions WHERE digest=? RETURNING digest').bind(await ownerDigest(token)).first();
   }
@@ -298,7 +371,7 @@ async function proposals(request,db,url,session){
   return created?json(created,201):json({erro:'Este pedido não aceita uma nova proposta desta conta.'},409);
 }
 
-async function api(request, env, url) {
+async function api(request, env, url, context) {
   const {pathname} = url;
   const method = request.method;
   const db = env.DB;
@@ -307,7 +380,7 @@ async function api(request, env, url) {
   let token = ownerCookie(request);
   const session=request.headers.get('Cookie')?.match(/(?:^|;\s*)deskdev_session=([a-f0-9]{32})(?:;|$)/)?.[1];
   if(pathname==='/api/propostas')return proposals(request,db,url,session);
-  if(pathname.startsWith('/api/conta/'))return account(request,db,url,session);
+  if(pathname.startsWith('/api/conta/'))return account(request,db,url,session,env,context);
   if (pathname === '/api/publicacoes' && method === 'GET') {
     const fresh = !token;
     if (fresh) token = crypto.randomUUID().replaceAll('-', '');
@@ -357,11 +430,11 @@ async function api(request, env, url) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, context) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {
       try {
-        return await api(request, env, url);
+        return await api(request, env, url, context);
       } catch (error) {
         if (error instanceof Invalid) return json({erro: error.message}, 400);
         console.error('DeskDev database or runtime failure:', error);

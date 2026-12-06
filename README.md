@@ -13,6 +13,12 @@ Com Node.js 24 ou superior, rode `npm start` na pasta do projeto e acesse `http:
 
 Os contatos ficam acessíveis a quem pode abrir o site. Para visitantes, o vínculo com o navegador preserva a gestão enquanto o cookie estiver disponível. Se o cookie for apagado, as publicações ficam no banco e a recuperação exige intervenção administrativa. A versão original do HTML armazenava dados na origem antiga do navegador. Quem quiser levar um item anterior para o DeskDev pode publicá-lo pelos formulários.
 
+## Recuperação de senha
+
+O envio usa a API transacional do [Brevo](https://developers.brevo.com/reference/send-transac-email). Verifique o e-mail do remetente no Brevo e ative o envio transacional. Configure `BREVO_API_KEY` como segredo e `DESKDEV_RESET_FROM` com o endereço verificado no ambiente do Worker que mantém o banco. Na implantação atual, o Vercel encaminha as chamadas para o Worker do Sites. A configuração de e-mail fica no Sites. Para executar com Node.js, use as mesmas variáveis de ambiente. Mantenha o rastreamento de cliques desativado para esses e-mails.
+
+O link de recuperação aponta para o domínio público do DeskDev no Vercel. Ele expira em 20 minutos e só pode ser usado uma vez. A troca de senha encerra as sessões anteriores. A recuperação por e-mail requer que a conta tenha um endereço cadastrado.
+
 ## Publicar na Vercel
 
 Importe o repositório na Vercel e selecione como raiz a pasta que contém vercel.json. Use Node.js 24. O projeto inclui o site estático e uma função em api/market.js. A configuração define o build e as rotas. As variáveis de banco são desnecessárias nesta modalidade.
