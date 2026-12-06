@@ -349,13 +349,14 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
 </dialog>
 <dialog id="recovery-dialog" aria-labelledby="recovery-title">
   <h2 id="recovery-title">Recuperar senha</h2>
-  <form id="recovery-request" hidden>
+  <form id="recovery-request">
     <p>Informe o e-mail cadastrado para receber um link de redefinição.</p>
-    <label for="recovery-email">E-mail</label>
+    <label for="recovery-email">E-mail cadastrado</label>
     <input id="recovery-email" name="email" type="email" autocomplete="email" maxlength="254" required>
-    <button type="submit" class="btn btn-solid">Enviar link</button>
+    <button type="submit" class="btn btn-solid" disabled>Enviar link</button>
+    <p id="recovery-email-status" class="hint" role="status">Verificando a disponibilidade do envio por e-mail…</p>
   </form>
-  <form id="recovery-reset">
+  <form id="recovery-reset" hidden>
     <div id="recovery-code-field" class="recovery-field">
       <p>Use o código que você guardou ao criar a conta ou em Meu perfil.</p>
       <p class="hint">Se ainda tem uma sessão recente do DeskDev em outro dispositivo, abra Meu perfil por lá.</p>
@@ -370,7 +371,7 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
     <button type="submit" class="btn btn-solid">Salvar nova senha</button>
   </form>
   <p id="recovery-message" role="status"></p>
-  <button type="button" id="recovery-method" class="link-btn" hidden>Enviar link por e-mail</button>
+  <button type="button" id="recovery-method" class="link-btn">Tenho um código salvo</button>
   <button type="button" id="recovery-login" class="link-btn">Voltar ao login</button>
 </dialog>
 <dialog id="recovery-code-dialog" aria-labelledby="recovery-code-title">

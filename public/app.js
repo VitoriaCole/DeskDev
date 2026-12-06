@@ -497,12 +497,17 @@
   const recoveryDialog=$('#recovery-dialog'), recoveryRequest=$('#recovery-request'), recoveryReset=$('#recovery-reset');
   const recoveryMessage=$('#recovery-message'), recoveryMethod=$('#recovery-method'), recoveryLogin=$('#recovery-login');
   const recoveryCodeField=$('#recovery-code-field'), recoveryCodeInput=$('#recovery-code-input');
-  let resetToken='', recoveryView=0, recoveryMode='code', emailRecoveryAvailable=false;
+  const recoveryEmailStatus=$('#recovery-email-status'), recoveryEmailSubmit=$('button[type=submit]',recoveryRequest);
+  let resetToken='', recoveryView=0, recoveryMode='email', emailRecoveryAvailable=null, sendingRecoveryEmail=false;
   function syncRecoveryMethod(){
-    recoveryMethod.hidden=recoveryMode==='device'||(recoveryMode==='code'&&!emailRecoveryAvailable);
-    recoveryMethod.textContent=recoveryMode==='code'?'Enviar link por e-mail':'Usar código de recuperação';
+    recoveryMethod.hidden=recoveryMode==='device';
+    recoveryMethod.textContent=recoveryMode==='email'?'Tenho um código salvo':
+      recoveryMode==='link'?'Solicitar outro link':'Usar e-mail cadastrado';
+    recoveryEmailSubmit.disabled=sendingRecoveryEmail||emailRecoveryAvailable!==true;
+    recoveryEmailStatus.hidden=emailRecoveryAvailable===true;
+    if(emailRecoveryAvailable===false)recoveryEmailStatus.textContent='O envio por e-mail está temporariamente indisponível.';
   }
-  function openRecovery(mode='code',token=''){
+  function openRecovery(mode='email',token=''){
     recoveryView++;
     recoveryMode=mode;
     resetToken=token;
@@ -522,7 +527,7 @@
     $(mode==='code'?'#recovery-code-input':mode==='email'?'#recovery-email':'#recovery-password').focus();
   }
   $('#forgot-password').onclick=()=>openRecovery();
-  recoveryMethod.onclick=()=>openRecovery(recoveryMode==='code'?'email':'code');
+  recoveryMethod.onclick=()=>openRecovery(recoveryMode==='email'?'code':'email');
   recoveryLogin.onclick=function(){
     recoveryDialog.close();
     if(recoveryMode==='device'&&accountName){openProfile();return;}
@@ -551,8 +556,11 @@
     const path=resetting?'/conta/redefinir-senha':'/conta/recuperar-senha';
     const credential=recoveryMode==='device'?{device:true}:recoveryMode==='link'?{token:resetToken}:{code:data.code};
     const body=resetting?{...credential,password:data.password}:{email:data.email};
-    submit.disabled=true;
-    if(resetting)recoveryLogin.disabled=recoveryMethod.disabled=true;
+    if(resetting)submit.disabled=recoveryLogin.disabled=recoveryMethod.disabled=true;
+    else{
+      sendingRecoveryEmail=true;
+      syncRecoveryMethod();
+    }
     recoveryMessage.textContent=resetting?'Salvando a nova senha…':'Solicitando o link…';
     try{
       const result=await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -565,8 +573,11 @@
     }catch(error){
       if(recoveryDialog.open&&view===recoveryView)recoveryMessage.textContent=error.message;
     }finally{
-      submit.disabled=false;
-      if(resetting)recoveryLogin.disabled=recoveryMethod.disabled=false;
+      if(resetting)submit.disabled=recoveryLogin.disabled=recoveryMethod.disabled=false;
+      else{
+        sendingRecoveryEmail=false;
+        syncRecoveryMethod();
+      }
     }
   });
   function openRecoveryLink(){
@@ -575,8 +586,8 @@
     const token=location.hash.slice(prefix.length);
     history.replaceState(history.state,'',location.pathname+location.search);
     const valid=/^[a-f0-9]{64}$/.test(token);
-    openRecovery(valid?'link':'code',valid?token:'');
-    if(!valid)recoveryMessage.textContent='Link inválido. Use o código que você guardou.';
+    openRecovery(valid?'link':'email',valid?token:'');
+    if(!valid)recoveryMessage.textContent='Este link é inválido. Solicite outro pelo e-mail cadastrado.';
     return true;
   }
   recoveryDialog.addEventListener('cancel',function(event){
@@ -913,6 +924,8 @@
       showLinkedJob();
       $('#connection').hidden=true;
     }catch(error){
+      emailRecoveryAvailable=false;
+      syncRecoveryMethod();
       if(!loaded){
         searchFailed=true;
         route(false);
