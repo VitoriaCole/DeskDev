@@ -498,7 +498,7 @@
   const recoveryMessage=$('#recovery-message'), recoveryMethod=$('#recovery-method'), recoveryLogin=$('#recovery-login');
   const recoveryCodeField=$('#recovery-code-field'), recoveryCodeInput=$('#recovery-code-input');
   const recoveryEmailStatus=$('#recovery-email-status'), recoveryEmailSubmit=$('button[type=submit]',recoveryRequest);
-  let resetToken='', recoveryView=0, recoveryMode='email', emailRecoveryAvailable=null, sendingRecoveryEmail=false;
+  let recoveryCredential={}, recoveryView=0, recoveryMode='email', emailRecoveryAvailable=null, sendingRecoveryEmail=false;
   function syncRecoveryMethod(){
     recoveryMethod.hidden=recoveryMode==='device';
     recoveryMethod.textContent=recoveryMode==='email'?'Tenho um código salvo':
@@ -507,10 +507,10 @@
     recoveryEmailStatus.hidden=emailRecoveryAvailable===true;
     if(emailRecoveryAvailable===false)recoveryEmailStatus.textContent='O envio por e-mail está temporariamente indisponível.';
   }
-  function openRecovery(mode='email',token=''){
+  function openRecovery(mode='email',credential={}){
     recoveryView++;
     recoveryMode=mode;
-    resetToken=token;
+    recoveryCredential=credential;
     recoveryRequest.reset();
     recoveryReset.reset();
     $('#recovery-title').textContent=mode==='link'||mode==='device'?'Escolha uma nova senha':'Recuperar senha';
@@ -536,7 +536,7 @@
   };
   recoveryDialog.addEventListener('close',function(){
     if(recoveryDialog.open)return;
-    resetToken='';
+    recoveryCredential={};
     recoveryReset.reset();
     recoveryRequest.reset();
   });
@@ -554,7 +554,7 @@
     }
     const view=recoveryView;
     const path=resetting?'/conta/redefinir-senha':'/conta/recuperar-senha';
-    const credential=recoveryMode==='device'?{device:true}:recoveryMode==='link'?{token:resetToken}:{code:data.code};
+    const credential=recoveryMode==='device'?{device:true}:recoveryMode==='link'?recoveryCredential:{code:data.code};
     const body=resetting?{...credential,password:data.password}:{email:data.email};
     if(resetting)submit.disabled=recoveryLogin.disabled=recoveryMethod.disabled=true;
     else{
@@ -581,12 +581,23 @@
     }
   });
   function openRecoveryLink(){
+    const url=new URL(location.href);
+    if(url.searchParams.get('recuperacao')==='descope'){
+      const descopeToken=url.searchParams.get('t')??'';
+      const state=url.searchParams.get('estado')??'';
+      for(const key of ['recuperacao','t','estado'])url.searchParams.delete(key);
+      history.replaceState(history.state,'',url.pathname+url.search+url.hash);
+      const valid=/^[A-Za-z0-9._~-]{16,512}$/.test(descopeToken)&&/^[a-f0-9]{64}$/.test(state);
+      openRecovery(valid?'link':'email',{descopeToken,state});
+      if(!valid)recoveryMessage.textContent='Este link é inválido. Solicite outro pelo e-mail cadastrado.';
+      return true;
+    }
     const prefix='#redefinir-senha/';
     if(!location.hash.startsWith(prefix))return false;
     const token=location.hash.slice(prefix.length);
     history.replaceState(history.state,'',location.pathname+location.search);
     const valid=/^[a-f0-9]{64}$/.test(token);
-    openRecovery(valid?'link':'email',valid?token:'');
+    openRecovery(valid?'link':'email',{token});
     if(!valid)recoveryMessage.textContent='Este link é inválido. Solicite outro pelo e-mail cadastrado.';
     return true;
   }

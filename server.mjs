@@ -92,6 +92,7 @@ createServer(async (incoming, outgoing) => {
     });
     const result = await worker.fetch(request, {
       DB,
+      DESCOPE_PROJECT_ID:process.env.DESCOPE_PROJECT_ID,
       BREVO_API_KEY:process.env.BREVO_API_KEY,
       DESKDEV_RESET_FROM:process.env.DESKDEV_RESET_FROM
     });

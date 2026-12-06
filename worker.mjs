@@ -169,7 +169,8 @@ async function verifier(password,salt) {
 
 const validEmail=value=>value.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const validPassword=value=>typeof value==='string'&&value.length>=10&&value.length<=128;
-const canSendRecoveryEmail=env=>Boolean(env.BREVO_API_KEY)&&validEmail(env.DESKDEV_RESET_FROM??'');
+const canSendRecoveryEmail=env=>Boolean(env.DESCOPE_PROJECT_ID)||
+  (Boolean(env.BREVO_API_KEY)&&validEmail(env.DESKDEV_RESET_FROM??''));
 const sessionLifetimeSeconds=30*24*60*60;
 const deviceRecoveryWindow=15*60*1000;
 // Sessions expire a fixed interval after password authentication and are never extended.
@@ -182,6 +183,19 @@ function deviceRecoveryArgs(digest,now=Date.now()){
 }
 const resetLifetime=20*60*1000;
 const resetCooldown=5*60*1000;
+const resetSite='https://deskdev-dun.vercel.app/';
+const descopeResetLifetime=5*60*1000;
+const descopeResetCooldown=60*1000;
+
+function requestDescope(env,action,body){
+  return fetch('https://api.descope.com/v1/auth/magiclink/'+action,{
+    method:'POST',
+    headers:{Authorization:'Bearer '+env.DESCOPE_PROJECT_ID,'Content-Type':'application/json'},
+    body:JSON.stringify(body),
+    redirect:'manual',
+    signal:AbortSignal.timeout(8000)
+  });
+}
 
 async function createRecoveryCode(){
   const raw=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
@@ -222,18 +236,30 @@ async function replaceRecoveryCode(request,db,session){
 async function sendPasswordReset(db,env,email){
   const now=Date.now();
   const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
-  const digest=await ownerDigest(token);
+  const descope=Boolean(env.DESCOPE_PROJECT_ID);
+  const lifetime=descope?descopeResetLifetime:resetLifetime;
+  const cooldown=descope?descopeResetCooldown:resetCooldown;
+  const digest=await ownerDigest(descope?'descope:'+token:token);
   const account=await db.prepare(`INSERT INTO account_password_resets(digest,username,expires)
     SELECT ?, a.username, ? FROM accounts a
     WHERE a.email=? AND NOT EXISTS (
       SELECT 1 FROM account_password_resets p WHERE p.username=a.username AND p.expires>?
-    ) RETURNING username`).bind(digest,now+resetLifetime,email,now+resetLifetime-resetCooldown).first();
+    ) RETURNING username`).bind(digest,now+lifetime,email,now+lifetime-cooldown).first();
   if(!account)return;
   await db.prepare(`DELETE FROM account_password_resets WHERE rowid IN (
     SELECT rowid FROM account_password_resets WHERE expires<=? ORDER BY expires LIMIT 100
   ) RETURNING digest`).bind(now).all();
 
-  const link='https://deskdev-dun.vercel.app/#redefinir-senha/'+token;
+  if(descope){
+    const redirectUrl=new URL(resetSite);
+    redirectUrl.searchParams.set('recuperacao','descope');
+    redirectUrl.searchParams.set('estado',token);
+    const response=await requestDescope(env,'signup-in/email',{loginId:email,redirectUrl:redirectUrl.href});
+    await response.body?.cancel();
+    if(!response.ok)console.error('DeskDev: envio de recuperação recusado pelo Descope.',response.status);
+    return;
+  }
+  const link=resetSite+'#redefinir-senha/'+token;
   const response=await fetch('https://api.brevo.com/v3/smtp/email',{
     method:'POST',
     headers:{'api-key':env.BREVO_API_KEY,'Content-Type':'application/json'},
@@ -265,7 +291,8 @@ async function passwordRecovery(request,db,env,url,action,context,session){
 
   const byDevice=body?.device===true;
   const byCode=typeof body?.code==='string';
-  const credential=byCode?body.code.replace(/[\s-]/g,'').toLowerCase():body?.token;
+  const byDescope=!byDevice&&!byCode&&typeof body?.descopeToken==='string';
+  const credential=byCode?body.code.replace(/[\s-]/g,'').toLowerCase():byDescope?body.state:body?.token;
   const error=byDevice?'Use uma sessão iniciada com senha nos últimos 15 minutos em uma conta que ainda não tem código de recuperação.':
     byCode?'Código inválido ou já usado. Confira o código que você guardou.':
     'Este link expirou ou já foi usado. Solicite outro.';
@@ -277,18 +304,33 @@ async function passwordRecovery(request,db,env,url,action,context,session){
   }
   if(!validPassword(body?.password))
     throw new Invalid('Use uma senha de 10 a 128 caracteres.');
+  if(byDescope&&(!env.DESCOPE_PROJECT_ID||!/^[A-Za-z0-9._~-]{16,512}$/.test(body.descopeToken)))
+    throw new Invalid(error);
 
-  const digest=await ownerDigest(byDevice?session:credential);
+  const digest=await ownerDigest(byDevice?session:byDescope?'descope:'+credential:credential);
   const filter=byDevice?deviceRecoveryFilter:
     byCode?'recovery_digest=?':'username=(SELECT username FROM account_password_resets WHERE digest=? AND expires>?)';
   const args=()=>byDevice?deviceRecoveryArgs(digest):byCode?[digest]:[digest,Date.now()];
-  const active=await db.prepare(`SELECT 1 FROM accounts WHERE ${filter}`).bind(...args()).first();
+  const active=await db.prepare(`SELECT email,salt FROM accounts WHERE ${filter}`).bind(...args()).first();
   if(!active)return json({erro:error},byDevice?403:400);
   const replacement=await createRecoveryCode();
   const salt=crypto.randomUUID();
+  const passwordVerifier=await verifier(body.password,salt);
+  if(byDescope){
+    const response=await requestDescope(env,'verify',{token:body.descopeToken});
+    if(!response.ok){
+      await response.body?.cancel();
+      if(response.status===429||response.status>=500)
+        return json({erro:'A verificação por e-mail está indisponível agora. Tente novamente em instantes.'},503);
+      return json({erro:error},400);
+    }
+    const {user}=await response.json();
+    if(!active.email||user?.verifiedEmail!==true||user.test===true||
+      typeof user.email!=='string'||user.email.toLowerCase()!==active.email)return json({erro:error},400);
+  }
   const updated=await db.prepare(`UPDATE accounts SET salt=?,verifier=?,failures=0,retry_at=0,recovery_digest=?
-    WHERE ${filter} RETURNING username`)
-    .bind(salt,await verifier(body.password,salt),replacement.digest,...args()).first();
+    WHERE ${filter} AND salt=? AND email IS ? RETURNING username`)
+    .bind(salt,passwordVerifier,replacement.digest,...args(),active.salt,active.email).first();
   if(!updated)return json({erro:error},byDevice?403:400);
   return json({ok:true,recoveryCode:replacement.code},200,{'Set-Cookie':cookie('',url,0)});
 }
