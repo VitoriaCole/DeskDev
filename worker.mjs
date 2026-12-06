@@ -170,6 +170,16 @@ async function verifier(password,salt) {
 const validEmail=value=>value.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const validPassword=value=>typeof value==='string'&&value.length>=10&&value.length<=128;
 const canSendRecoveryEmail=env=>Boolean(env.BREVO_API_KEY)&&validEmail(env.DESKDEV_RESET_FROM??'');
+const sessionLifetimeSeconds=30*24*60*60;
+const deviceRecoveryWindow=15*60*1000;
+// Sessions expire a fixed interval after password authentication and are never extended.
+const deviceRecoveryFilter=`recovery_digest IS NULL AND username=(
+  SELECT username FROM account_sessions WHERE digest=? AND expires>? AND expires<=?
+)`;
+function deviceRecoveryArgs(digest,now=Date.now()){
+  const newlyIssuedExpiry=now+sessionLifetimeSeconds*1000;
+  return [digest,newlyIssuedExpiry-deviceRecoveryWindow,newlyIssuedExpiry];
+}
 const resetLifetime=20*60*1000;
 const resetCooldown=5*60*1000;
 
@@ -240,7 +250,7 @@ async function sendPasswordReset(db,env,email){
   if(!response.ok)console.error('DeskDev: envio de recuperação recusado pelo provedor.',response.status);
 }
 
-async function passwordRecovery(request,db,env,url,action,context){
+async function passwordRecovery(request,db,env,url,action,context,session){
   const body=await bodyJson(request,2048);
   if(action==='recuperar-senha'){
     const email=typeof body?.email==='string'?body.email.trim().toLowerCase():'';
@@ -253,26 +263,33 @@ async function passwordRecovery(request,db,env,url,action,context){
     return json({ok:true},202);
   }
 
+  const byDevice=body?.device===true;
   const byCode=typeof body?.code==='string';
   const credential=byCode?body.code.replace(/[\s-]/g,'').toLowerCase():body?.token;
-  const error=byCode?'Código inválido ou já usado. Confira o código que você guardou.':
+  const error=byDevice?'Use uma sessão iniciada com senha nos últimos 15 minutos em uma conta que ainda não tem código de recuperação.':
+    byCode?'Código inválido ou já usado. Confira o código que você guardou.':
     'Este link expirou ou já foi usado. Solicite outro.';
-  const expected=byCode?/^[a-f0-9]{32}$/:/^[a-f0-9]{64}$/;
-  if(typeof credential!=='string'||!expected.test(credential))throw new Invalid(error);
+  if(byDevice){
+    if(!session)return json({erro:'Abra Meu perfil em um dispositivo em que você já entrou no DeskDev.'},401);
+  }else{
+    const expected=byCode?/^[a-f0-9]{32}$/:/^[a-f0-9]{64}$/;
+    if(typeof credential!=='string'||!expected.test(credential))throw new Invalid(error);
+  }
   if(!validPassword(body?.password))
     throw new Invalid('Use uma senha de 10 a 128 caracteres.');
 
-  const digest=await ownerDigest(credential);
-  const filter=byCode?'recovery_digest=?':'username=(SELECT username FROM account_password_resets WHERE digest=? AND expires>?)';
-  const args=()=>byCode?[digest]:[digest,Date.now()];
+  const digest=await ownerDigest(byDevice?session:credential);
+  const filter=byDevice?deviceRecoveryFilter:
+    byCode?'recovery_digest=?':'username=(SELECT username FROM account_password_resets WHERE digest=? AND expires>?)';
+  const args=()=>byDevice?deviceRecoveryArgs(digest):byCode?[digest]:[digest,Date.now()];
   const active=await db.prepare(`SELECT 1 FROM accounts WHERE ${filter}`).bind(...args()).first();
-  if(!active)return json({erro:error},400);
+  if(!active)return json({erro:error},byDevice?403:400);
   const replacement=await createRecoveryCode();
   const salt=crypto.randomUUID();
   const updated=await db.prepare(`UPDATE accounts SET salt=?,verifier=?,failures=0,retry_at=0,recovery_digest=?
     WHERE ${filter} RETURNING username`)
     .bind(salt,await verifier(body.password,salt),replacement.digest,...args()).first();
-  if(!updated)return json({erro:error},400);
+  if(!updated)return json({erro:error},byDevice?403:400);
   return json({ok:true,recoveryCode:replacement.code},200,{'Set-Cookie':cookie('',url,0)});
 }
 
@@ -280,8 +297,11 @@ async function professionalProfile(request,db,url,session){
   const username=session && (await identity(db,'',session)).username;
   if(!username)return json({erro:'Entre para acessar seu perfil.'},401);
   if(request.method==='GET'){
-    const row=await db.prepare('SELECT profile,profile_version,email,avatar IS NOT NULL AS has_avatar FROM accounts WHERE username=?').bind(username).first();
-    return json({profile:JSON.parse(row.profile),version:row.profile_version,email:row.email,hasAvatar:Boolean(row.has_avatar)});
+    const row=await db.prepare(`SELECT profile,profile_version,email,avatar IS NOT NULL AS has_avatar,
+      (${deviceRecoveryFilter}) AS device_recovery FROM accounts WHERE username=?`)
+      .bind(...deviceRecoveryArgs(await ownerDigest(session)),username).first();
+    return json({profile:JSON.parse(row.profile),version:row.profile_version,email:row.email,hasAvatar:Boolean(row.has_avatar),
+      recuperacaoDispositivo:Boolean(row.device_recovery)});
   }
   if(request.method!=='POST'||request.headers.get('Origin')!==url.origin)return json({erro:'Operação indisponível.'},403);
   const body=await bodyJson(request);
@@ -327,7 +347,7 @@ async function account(request,db,url,token,env,context) {
     return json({ok:true},200,{'Set-Cookie':cookie('',url,0)});
   }
   if(action==='recuperar-senha'||action==='redefinir-senha')
-    return passwordRecovery(request,db,env,url,action,context);
+    return passwordRecovery(request,db,env,url,action,context,token);
   if(action==='codigo-recuperacao')return replaceRecoveryCode(request,db,token);
   if(!['entrar','criar'].includes(action))return json({erro:'Operação indisponível.'},404);
   const body=await bodyJson(request,8192);
@@ -359,12 +379,12 @@ async function account(request,db,url,token,env,context) {
   const fresh=crypto.randomUUID().replaceAll('-','');
   const session=await db.prepare(`INSERT INTO account_sessions(digest,username,expires)
     SELECT ?,username,? FROM accounts WHERE username=? AND salt=? RETURNING digest`)
-    .bind(await ownerDigest(fresh),Date.now()+2592000000,username,checkedSalt).first();
+    .bind(await ownerDigest(fresh),Date.now()+sessionLifetimeSeconds*1000,username,checkedSalt).first();
   if(!session)return json({erro:'Usuário ou senha incorretos.'},401);
   if(token){
     await db.prepare('DELETE FROM account_sessions WHERE digest=? RETURNING digest').bind(await ownerDigest(token)).first();
   }
-  return json({username,recoveryCode},200,{'Set-Cookie':cookie(fresh,url,2592000)});
+  return json({username,recoveryCode},200,{'Set-Cookie':cookie(fresh,url,sessionLifetimeSeconds)});
 }
 
 async function countUnreadProposals(db,owner){

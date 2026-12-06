@@ -499,7 +499,7 @@
   const recoveryCodeField=$('#recovery-code-field'), recoveryCodeInput=$('#recovery-code-input');
   let resetToken='', recoveryView=0, recoveryMode='code', emailRecoveryAvailable=false;
   function syncRecoveryMethod(){
-    recoveryMethod.hidden=recoveryMode==='code'&&!emailRecoveryAvailable;
+    recoveryMethod.hidden=recoveryMode==='device'||(recoveryMode==='code'&&!emailRecoveryAvailable);
     recoveryMethod.textContent=recoveryMode==='code'?'Enviar link por e-mail':'Usar código de recuperação';
   }
   function openRecovery(mode='code',token=''){
@@ -508,21 +508,24 @@
     resetToken=token;
     recoveryRequest.reset();
     recoveryReset.reset();
-    $('#recovery-title').textContent=mode==='link'?'Escolha uma nova senha':'Recuperar senha';
+    $('#recovery-title').textContent=mode==='link'||mode==='device'?'Escolha uma nova senha':'Recuperar senha';
     recoveryRequest.hidden=mode!=='email';
     recoveryReset.hidden=mode==='email';
     recoveryCodeField.hidden=mode!=='code';
     recoveryCodeInput.disabled=mode!=='code';
+    $('#recovery-device-info').hidden=mode!=='device';
+    recoveryLogin.textContent=mode==='device'?'Voltar ao perfil':'Voltar ao login';
     recoveryMessage.textContent='';
     syncRecoveryMethod();
     if(accountDialog.open)accountDialog.close();
     if(!recoveryDialog.open)recoveryDialog.showModal();
-    $(mode==='link'?'#recovery-password':mode==='email'?'#recovery-email':'#recovery-code-input').focus();
+    $(mode==='code'?'#recovery-code-input':mode==='email'?'#recovery-email':'#recovery-password').focus();
   }
   $('#forgot-password').onclick=()=>openRecovery();
   recoveryMethod.onclick=()=>openRecovery(recoveryMode==='code'?'email':'code');
   recoveryLogin.onclick=function(){
     recoveryDialog.close();
+    if(recoveryMode==='device'&&accountName){openProfile();return;}
     setAccountMode(false);
     accountDialog.showModal();
   };
@@ -546,7 +549,7 @@
     }
     const view=recoveryView;
     const path=resetting?'/conta/redefinir-senha':'/conta/recuperar-senha';
-    const credential=recoveryMode==='link'?{token:resetToken}:{code:data.code};
+    const credential=recoveryMode==='device'?{device:true}:recoveryMode==='link'?{token:resetToken}:{code:data.code};
     const body=resetting?{...credential,password:data.password}:{email:data.email};
     submit.disabled=true;
     if(resetting)recoveryLogin.disabled=recoveryMethod.disabled=true;
@@ -629,6 +632,11 @@
     }
   });
   const profileDialog=$('#profile-dialog'), profileForm=$('#profile-form');
+  const deviceRecovery=$('#device-recovery');
+  deviceRecovery.onclick=function(){
+    profileDialog.close();
+    openRecovery('device');
+  };
   $('#account-btn').onclick=function(){
     if(accountName){openProfile();return;}
     setAccountMode(false);accountDialog.showModal();
@@ -651,6 +659,7 @@
     $('#profile-initial').textContent=initials(p.name||accountName,true);
     $('#profile-view').hidden=false;
     profileForm.hidden=true;
+    deviceRecovery.hidden=!profileRecord?.recuperacaoDispositivo;
     const details=$('#professional-details'); details.replaceChildren();
     function section(title,content){
       if(content)details.append(el('section',{},[el('h4',{text:title}),typeof content==='string'?el('p',{text:content}):content]));

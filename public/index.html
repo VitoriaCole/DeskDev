@@ -358,9 +358,11 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
   <form id="recovery-reset">
     <div id="recovery-code-field" class="recovery-field">
       <p>Use o código que você guardou ao criar a conta ou em Meu perfil.</p>
+      <p class="hint">Se ainda tem uma sessão recente do DeskDev em outro dispositivo, abra Meu perfil por lá.</p>
       <label for="recovery-code-input">Código de recuperação</label>
       <input id="recovery-code-input" name="code" type="text" maxlength="64" autocomplete="off" spellcheck="false" required>
     </div>
+    <p id="recovery-device-info" hidden>Ao salvar a nova senha, suas sessões serão encerradas e você receberá um código de recuperação.</p>
     <label for="recovery-password">Nova senha</label>
     <input id="recovery-password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required>
     <label for="recovery-confirm">Confirmar nova senha</label>
@@ -397,6 +399,7 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
   <div id="profile-view"><div id="professional-details"></div>
     <div class="profile-actions"><button id="edit-profile" class="btn btn-solid" type="button" disabled>Editar perfil</button>
     <button class="btn btn-sm" id="manage-recovery-code" type="button">Código de recuperação</button>
+    <button class="btn btn-sm" id="device-recovery" type="button" hidden>Redefinir senha neste dispositivo</button>
     <button class="btn btn-sm" id="open-proposals" type="button">Propostas</button>
     <button id="logout" type="button" class="link-btn">Sair da conta</button></div>
   </div>

@@ -17,6 +17,8 @@ Os contatos ficam acessíveis a quem pode abrir o site. Para visitantes, o vínc
 
 A recuperação padrão usa um código de uso único que aparece no cadastro e após cada redefinição. Em **Meu perfil → Código de recuperação**, o usuário pode gerar outro com a senha atual. O Cloudflare D1 guarda somente o hash do código no ambiente publicado. A instalação local usa SQLite. A troca de senha invalida o código anterior e encerra as sessões existentes.
 
+Contas antigas que ainda não têm código podem redefinir a senha em **Meu perfil → Redefinir senha neste dispositivo** nos primeiros 15 minutos de uma sessão iniciada com senha. O servidor verifica a sessão e a ausência do código antes e durante a troca. Essa operação encerra as sessões e fornece um novo código. Uma conta sem sessão recente precisa de um código previamente salvo ou de um canal de recuperação ativo.
+
 A opção de e-mail aparece quando o Worker tem `BREVO_API_KEY` e `DESKDEV_RESET_FROM` configurados. Para habilitá-la, verifique um remetente no Brevo, desative o rastreamento de cliques e configure a chave como segredo no ambiente do Sites. A recuperação por e-mail requer uma conta com endereço cadastrado. O link aponta para o domínio público do DeskDev no Vercel e expira em 20 minutos.
 
 ## Publicar na Vercel
