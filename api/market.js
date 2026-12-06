@@ -4,11 +4,11 @@ export default {
   async fetch(request) {
     const url = new URL(request.url);
     const route = url.searchParams.get('route') ?? url.pathname.replace(/^\/api\//, '');
-    if (!/^(propostas|conta\/(entrar|criar|sair|foto|perfil|recuperar-senha|redefinir-senha)|publicacoes|(pedidos|servicos)(\/\d+(\/(?:foto|contato))?)?)$/.test(route)) {
+    if (!/^(propostas|conta\/(entrar|criar|sair|foto|perfil|recuperar-senha|redefinir-senha)|publicacoes|(pedidos|servicos)(\/\d+(\/(?:foto|contato|edicao))?)?)$/.test(route)) {
       return new Response(null, {status: 404});
     }
     const method = request.method;
-    if (!['GET', 'POST', 'DELETE'].includes(method)) return new Response(null, {status: 405});
+    if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method)) return new Response(null, {status: 405});
     if (method !== 'GET' && request.headers.get('Origin') !== url.origin) {
       return new Response(null, {status: 403});
     }
@@ -22,7 +22,7 @@ export default {
     try {
       const result = await fetch(upstream + '/api/' + route, {
         method, headers, redirect: 'manual', signal: AbortSignal.timeout(12000),
-        ...(method === 'POST' && {body: request.body, duplex: 'half'}),
+        ...((method === 'POST' || method === 'PATCH') && {body: request.body, duplex: 'half'}),
       });
       if (route.endsWith('/foto') && result.ok && result.headers.get('Content-Type') === 'image/jpeg') {
         return new Response(result.body,{headers:{'Content-Type':'image/jpeg','X-Content-Type-Options':'nosniff','Cache-Control':'no-store'}});

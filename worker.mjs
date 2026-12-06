@@ -93,6 +93,32 @@ function listing(row, owner) {
   return {...details, hasPhoto: Boolean(foto || row.has_photo), acceptsProposals:Boolean(row.accepts_proposals), id: row.id, ts: row.created_at, mine: row.owner_key === owner};
 }
 
+const listingFields="id, owner_key, json_remove(details,'$.foto') AS details, json_type(details,'$.foto')='text' AS has_photo, created_at";
+
+async function editListing(request,db,kind,id,{owner,username}){
+  const missing=()=>json({erro:'Esta publicação não está disponível para edição.'},404);
+  const find=()=>db.prepare(`SELECT ${listingFields},contact,version FROM listings
+    WHERE id=? AND kind=? AND owner_key=?`).bind(id,kind,owner).first();
+  if(request.method==='GET'){
+    const record=await find();
+    if(!record)return missing();
+    return json({record:listing({...record,accepts_proposals:Boolean(username)},owner),contato:record.contact,version:record.version});
+  }
+  const input=await bodyJson(request);
+  if(!Number.isSafeInteger(input?.version)||input.version<0)
+    throw new Invalid('Reabra a publicação antes de editar.');
+  const {contato,foto,...details}=validate(kind,input.foto===null?{...input,foto:undefined}:input);
+  const row=await db.prepare(`UPDATE listings
+    SET details=json_patch(?,json_object('foto',CASE WHEN ? THEN ? ELSE json_extract(details,'$.foto') END)),
+        contact=?,version=version+1 WHERE id=? AND kind=? AND owner_key=? AND version=?
+    RETURNING ${listingFields}`)
+    .bind(JSON.stringify(details),Number(Object.hasOwn(input,'foto')),foto??null,contato,id,kind,owner,input.version).first();
+  if(row)return json(listing({...row,accepts_proposals:Boolean(username)},owner));
+  return await find()
+    ? json({erro:'A publicação mudou em outra aba. Cancele a edição e abra a versão mais recente.'},409)
+    : missing();
+}
+
 async function bodyJson(request, maxBytes=736384) {
   if (Number(request.headers.get('Content-Length')) > maxBytes) {
     throw new Invalid('Os dados enviados excedem o tamanho permitido.');
@@ -334,7 +360,7 @@ async function proposals(request,db,url,session){
   if(!username)return json({erro:'Entre na sua conta para acessar propostas.'},401);
   if(request.method==='GET'){
     const {results}=await db.prepare(`
-      SELECT p.id,p.title,p.sender,p.amount,p.deadline,p.message,
+      SELECT p.id,COALESCE(json_extract(l.details,'$.titulo'),p.title) AS title,p.sender,p.amount,p.deadline,p.message,
         p.recipient=? AS received,
         (SELECT count(*) FROM proposal_events e WHERE e.proposal_id=p.id AND e.recipient=? AND e.seen_at IS NULL) AS unread,
         CASE WHEN l.id IS NULL AND p.status='pendente' THEN 'encerrada' ELSE p.status END AS status
@@ -393,7 +419,7 @@ async function api(request, env, url, context) {
     return json({...groups,username,hasAvatar,propostasNaoLidas}, 200, fresh ? {'Set-Cookie': 'deskdev_owner=' + token + '; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax' + secure} : {});
   }
 
-  const match = pathname.match(/^\/api\/(pedidos|servicos)(?:\/(\d+)(\/(?:contato|foto))?)?$/);
+  const match = pathname.match(/^\/api\/(pedidos|servicos)(?:\/(\d+)(\/(?:contato|foto|edicao))?)?$/);
   if (!match) return json({erro: 'Endereço indisponível.'}, 404);
   const [, kind, rawId, contactPath] = match;
   if (!kinds.includes(kind)) return json({erro: 'Endereço indisponível.'}, 404);
@@ -409,12 +435,18 @@ async function api(request, env, url, context) {
     const row = await db.prepare('SELECT contact FROM listings WHERE id = ? AND kind = ?').bind(id, kind).first();
     return row ? json({contato: row.contact}) : json({erro: 'Esta publicação foi encerrada ou removida.'}, 404);
   }
+  if(contactPath==='/edicao'&&(method==='GET'||method==='PATCH')){
+    if(method==='PATCH'&&request.headers.get('Origin')!==url.origin)
+      return json({erro:'Abra o DeskDev para fazer esta ação.'},403);
+    if(!token&&!session)return json({erro:'Entre na conta ou abra a publicação no navegador onde ela foi criada.'},403);
+    return editListing(request,db,kind,id,await identity(db,token,session));
+  }
   if (!((method === 'POST' && !rawId) || (method === 'DELETE' && rawId && !contactPath))) {
     return json({erro: 'Operação indisponível.'}, 405);
   }
   if (request.headers.get('Origin') !== url.origin) return json({erro: 'Abra o DeskDev para fazer esta ação.'}, 403);
   if (!token) return json({erro: 'Ative os cookies e recarregue a página para gerenciar suas publicações.'}, 403);
-  const {owner} = await identity(db,token,session);
+  const {owner,username} = await identity(db,token,session);
   if (method === 'DELETE') {
     const row = await db.prepare('DELETE FROM listings WHERE id = ? AND kind = ? AND owner_key = ? RETURNING id').bind(id, kind, owner).first();
     return row ? json({id}) : json({erro: 'A publicação não está disponível para este navegador.'}, 404);
@@ -425,8 +457,8 @@ async function api(request, env, url, context) {
   const row = await db.prepare(`INSERT INTO listings (kind, owner_key, details, contact, created_at, submission)
     VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT (owner_key, kind, submission) DO UPDATE SET submission = excluded.submission
-    RETURNING id, owner_key, details, created_at`).bind(kind, owner, JSON.stringify(details), contato, Date.now(), submission).first();
-  return json(listing(row, owner), 201);
+    RETURNING ${listingFields}`).bind(kind, owner, JSON.stringify(details), contato, Date.now(), submission).first();
+  return json(listing({...row,accepts_proposals:Boolean(username)},owner),201);
 }
 
 export default {

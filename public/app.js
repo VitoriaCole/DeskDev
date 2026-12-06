@@ -325,14 +325,13 @@
       return;
     }
     mine.forEach(function(p){
-      var view=el('button',{class:'btn btn-sm',type:'button',text:'Ver na busca'});
-      view.addEventListener('click',function(){clearFilters();renderPedidos();select(p.id,true);go('dev');});
+      var view=el('a',{class:'btn btn-sm',href:directoryLink('dev',{pedido:p.id}),text:'Ver na busca'});
       var close=el('button',{class:'btn btn-sm',type:'button',text:'Encerrar'});
       close.addEventListener('click',function(){closePedido(p.id,close);});
       ul.append(el('li',{class:'mrow'},[
         logo(p.tipoNegocio,p.id,40),
         el('div',{class:'mr-main'},[el('p',{class:'mr-t',text:p.titulo}),el('p',{class:'mr-m',text:'#'+p.id+' · aberto · '+ago(p.ts)})]),
-        el('div',{class:'mr-a'},[view,close])
+        el('div',{class:'mr-a'},[view,listingEditButton('pedidos',p),close])
       ]));
     });
   }
@@ -347,10 +346,14 @@
   }
 
   /* ---------- devs ---------- */
-  function devCard(o){
+  function devCard(o,managing=false){
     var contact=contactBox();
     var acts=[revealBtn(contact,'servicos',o.id)];
     if(o.mine){
+      if(managing)acts.push(
+        el('a',{class:'btn btn-sm',href:directoryLink('empresa-devs',{anuncio:o.id}),text:'Ver na busca'}),
+        listingEditButton('servicos',o)
+      );
       var rm=el('button',{class:'btn',type:'button',text:'Remover'});
       rm.addEventListener('click',function(){
         removeListing('servicos',o.id,rm,'Remover este anúncio?','Anúncio removido.');
@@ -401,7 +404,7 @@
       return;
     }
     var wrap=el('div',{style:'display:grid;gap:12px;padding:14px'});
-    mine.forEach(function(o){wrap.append(devCard(o));});
+    mine.forEach(function(o){wrap.append(devCard(o,true));});
     box.append(wrap);
   }
 
@@ -430,6 +433,7 @@
   /* ---------- conexão e formulários ---------- */
   var loaded=false,pending=0,revision=0,refreshing=false;
   var forms=[['#form-pedido','pedidos'],['#form-servico','servicos']];
+  const listingEdits=new Map();
 
   async function api(path,options){
     var response;
@@ -862,29 +866,120 @@
     }catch(error){toast(error.message);}
     finally{pending--;button.disabled=false;}
   }
+  function listingEditButton(kind,item){
+    const button=el('button',{class:'btn btn-sm',type:'button',text:'Editar','aria-label':'Editar '+item.titulo});
+    button.onclick=()=>openListingEditor(kind,item.id,button);
+    return button;
+  }
+  async function openListingEditor(kind,id,button){
+    const [selector]=forms.find(([,type])=>type===kind);
+    const form=$(selector);
+    const status=$('[data-listing-status]',form);
+    if(form.getAttribute('aria-busy')==='true')return;
+    if(listingEdits.has(form)){toast('Salve ou cancele a edição atual para abrir outra publicação.');return;}
+    const submit=$('button[type=submit]',form);
+    button.disabled=true;
+    form.setAttribute('aria-busy','true');
+    syncForms();
+    try{
+      const {record,contato,version}=await api('/'+kind+'/'+id+'/edicao');
+      const draft=new FormData(form);
+      const state={id,version,draft,label:form.getAttribute('aria-label'),submit:submit.textContent};
+      form.reset();
+      for(const [key,value] of Object.entries({...record,contato})){
+        const field=form.elements.namedItem(key);
+        if(field)field.value=Array.isArray(value)?value.join(', '):value;
+      }
+      form.elements.consent.checked=true;
+      const caption=kind==='pedidos'?'Editando pedido':'Editando anúncio';
+      const heading=$('[data-edit-heading]',form);
+      heading.textContent=caption+' #'+id;
+      heading.hidden=false;
+      form.setAttribute('aria-label',caption);
+      submit.textContent='Salvar alterações';
+      $('[data-cancel-edit]',form).hidden=false;
+      $('[data-create-hint]',form).hidden=true;
+      const photo=$('[data-edit-photo]',form);
+      photo.hidden=!record.hasPhoto;
+      if(record.hasPhoto)$('img',photo).src='/api/'+kind+'/'+id+'/foto';
+      listingEdits.set(form,state);
+      status.textContent='';
+      form.elements.titulo.focus({preventScroll:true});
+      form.scrollIntoView({behavior:reduced()?'auto':'smooth',block:'start'});
+    }catch(error){toast(error.message);}
+    finally{
+      button.disabled=false;
+      form.removeAttribute('aria-busy');
+      syncForms();
+    }
+  }
+  function finishListingEdit(form){
+    const state=listingEdits.get(form);
+    if(!state)return;
+    listingEdits.delete(form);
+    form.reset();
+    for(const [name,value] of state.draft){
+      const field=form.elements.namedItem(name);
+      if(field.type==='checkbox')field.checked=true;
+      else if(field.type==='file'&&value.size){
+        const files=new DataTransfer();
+        files.items.add(value);
+        field.files=files.files;
+      }else if(field.type!=='file')field.value=value;
+    }
+    form.setAttribute('aria-label',state.label);
+    $('button[type=submit]',form).textContent=state.submit;
+    $('[data-edit-heading]',form).hidden=true;
+    $('[data-cancel-edit]',form).hidden=true;
+    $('[data-create-hint]',form).hidden=false;
+    const photo=$('[data-edit-photo]',form);
+    photo.hidden=true;
+    $('img',photo).removeAttribute('src');
+    $('[data-listing-status]',form).textContent='';
+  }
   forms.forEach(function(entry){
     var f=$(entry[0]),kind=entry[1],lastBody,lastKey;
+    const status=$('[data-listing-status]',f);
+    const removePhoto=$('[data-remove-photo]',f);
+    $('[data-cancel-edit]',f).onclick=function(){
+      if(f.getAttribute('aria-busy')==='true')return;
+      finishListingEdit(f);
+      f.elements.titulo.focus();
+    };
+    f.elements.foto.addEventListener('change',function(){
+      if(this.files.length)removePhoto.checked=false;
+    });
     f.addEventListener('submit',async function(e){
       e.preventDefault();
       if(!loaded||f.getAttribute('aria-busy')==='true')return;
       var data=Object.fromEntries(new FormData(f));
+      const edit=listingEdits.get(f);
       data.consent=data.consent==='on';
       if(kind==='servicos')data.preco=Number(data.preco);
       f.setAttribute('aria-busy','true');
       pending++;revision++;
       syncForms();
+      status.textContent=edit?'Salvando alterações…':'Publicando…';
       try{
-        data.foto=await preparePhoto(data.foto);
-      var body=JSON.stringify(data);
-      if(body!==lastBody){lastBody=body;lastKey=crypto.randomUUID();}
-        var record=await api('/'+kind,{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':lastKey},body:body});
+        const photo=await preparePhoto(data.foto);
+        data.foto=photo??(edit&&removePhoto.checked?null:undefined);
+        const headers={'Content-Type':'application/json'};
+        if(edit)data.version=edit.version;
+        const body=JSON.stringify(data);
+        if(!edit){
+          if(body!==lastBody){lastBody=body;lastKey=crypto.randomUUID();}
+          headers['Idempotency-Key']=lastKey;
+        }
+        const path='/'+kind+(edit?'/'+edit.id+'/edicao':'');
+        const record=await api(path,{method:edit?'PATCH':'POST',headers,body});
         store[kind]=[record].concat(store[kind].filter(function(item){return item.id!==record.id;})).sort(function(a,b){return b.id-a.id;});
-        lastBody=undefined;
-        f.reset();
+        if(edit)finishListingEdit(f);
+        else{lastBody=undefined;f.reset();}
+        status.textContent='';
         renderAll();
-        toast(kind==='pedidos'?'Pedido publicado. Ele já aparece nas vagas.':'Anúncio publicado. Ele já aparece para as empresas.');
+        toast(edit?'Alterações salvas.':kind==='pedidos'?'Pedido publicado. Ele já aparece nas vagas.':'Anúncio publicado. Ele já aparece para as empresas.');
         $(kind==='pedidos'?'#mine-block':'#my-ads').scrollIntoView({behavior:reduced()?'auto':'smooth',block:'nearest'});
-      }catch(error){toast(error.message);}
+      }catch(error){status.textContent=error.message;}
       finally{pending--;f.removeAttribute('aria-busy');syncForms();}
     });
   });

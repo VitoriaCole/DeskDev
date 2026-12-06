@@ -532,6 +532,7 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
         <p class="intro">Descreva o serviço em poucas linhas. Os devs veem o pedido na busca de vagas e chamam você pelo contato que informar.</p>
         <div class="cols">
           <form class="form" id="form-pedido" aria-label="Novo pedido">
+            <p class="listing-edit-heading" data-edit-heading hidden></p>
             <fieldset class="fs">
               <legend><span class="fs-t"><b>01</b>Negócio</span></legend>
               <div class="field">
@@ -590,13 +591,19 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
                 <label for="p-foto">Foto de referência <span class="opt">(opcional)</span></label>
                 <input id="p-foto" name="foto" type="file" accept="image/jpeg,image/png,image/webp">
                 <span class="hint">Uma imagem JPG, PNG ou WebP de até 10 MB. A foto ficará visível na publicação.</span>
+                <div class="listing-edit-photo" data-edit-photo hidden>
+                  <img alt="Foto atual do pedido">
+                  <label class="consent"><input type="checkbox" data-remove-photo> Remover foto atual</label>
+                </div>
               </div>
               <label class="consent"><input name="consent" type="checkbox" required> Autorizo mostrar este contato a quem tem acesso ao DeskDev.</label>
             </fieldset>
             <div class="form-foot">
               <button class="btn btn-solid" type="submit">Publicar pedido</button>
-              <span class="hint">O pedido entra na busca de vagas na hora.</span>
+              <button class="btn" type="button" data-cancel-edit hidden>Cancelar edição</button>
+              <span class="hint" data-create-hint>O pedido entra na busca de vagas na hora.</span>
             </div>
+            <p class="listing-form-status" data-listing-status role="status"></p>
           </form>
 
           <div class="side">
@@ -659,6 +666,7 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
         <p class="intro">Empresas buscam devs pelo tipo de serviço, preço inicial e prazo. Anuncie o que você faz e deixe um contato.</p>
         <div class="cols">
           <form class="form" id="form-servico" aria-label="Novo anúncio de serviço">
+            <p class="listing-edit-heading" data-edit-heading hidden></p>
             <fieldset class="fs">
               <legend><span class="fs-t"><b>01</b>Você</span></legend>
               <div class="row2">
@@ -716,13 +724,19 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
                 <label for="s-foto">Foto de um trabalho seu <span class="opt">(opcional)</span></label>
                 <input id="s-foto" name="foto" type="file" accept="image/jpeg,image/png,image/webp">
                 <span class="hint">Uma imagem JPG, PNG ou WebP de até 10 MB. A foto ficará visível na publicação.</span>
+                <div class="listing-edit-photo" data-edit-photo hidden>
+                  <img alt="Foto atual do anúncio">
+                  <label class="consent"><input type="checkbox" data-remove-photo> Remover foto atual</label>
+                </div>
               </div>
               <label class="consent"><input name="consent" type="checkbox" required> Autorizo mostrar este contato a quem tem acesso ao DeskDev.</label>
             </fieldset>
             <div class="form-foot">
               <button class="btn btn-solid" type="submit">Publicar anúncio</button>
-              <span class="hint">O anúncio entra na busca de devs na hora.</span>
+              <button class="btn" type="button" data-cancel-edit hidden>Cancelar edição</button>
+              <span class="hint" data-create-hint>O anúncio entra na busca de devs na hora.</span>
             </div>
+            <p class="listing-form-status" data-listing-status role="status"></p>
           </form>
           <div class="side">
             <div class="box">
