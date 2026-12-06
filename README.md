@@ -15,9 +15,9 @@ Os contatos ficam acessíveis a quem pode abrir o site. Para visitantes, o vínc
 
 ## Recuperação de senha
 
-O envio usa a API transacional do [Brevo](https://developers.brevo.com/reference/send-transac-email). Verifique o e-mail do remetente no Brevo e ative o envio transacional. Configure `BREVO_API_KEY` como segredo e `DESKDEV_RESET_FROM` com o endereço verificado no ambiente do Worker que mantém o banco. Na implantação atual, o Vercel encaminha as chamadas para o Worker do Sites. A configuração de e-mail fica no Sites. Para executar com Node.js, use as mesmas variáveis de ambiente. Mantenha o rastreamento de cliques desativado para esses e-mails.
+A recuperação padrão usa um código de uso único que aparece no cadastro e após cada redefinição. Em **Meu perfil → Código de recuperação**, o usuário pode gerar outro com a senha atual. O Cloudflare D1 guarda somente o hash do código no ambiente publicado. A instalação local usa SQLite. A troca de senha invalida o código anterior e encerra as sessões existentes.
 
-O link de recuperação aponta para o domínio público do DeskDev no Vercel. Ele expira em 20 minutos e só pode ser usado uma vez. A troca de senha encerra as sessões anteriores. A recuperação por e-mail requer que a conta tenha um endereço cadastrado.
+A opção de e-mail aparece quando o Worker tem `BREVO_API_KEY` e `DESKDEV_RESET_FROM` configurados. Para habilitá-la, verifique um remetente no Brevo, desative o rastreamento de cliques e configure a chave como segredo no ambiente do Sites. A recuperação por e-mail requer uma conta com endereço cadastrado. O link aponta para o domínio público do DeskDev no Vercel e expira em 20 minutos.
 
 ## Publicar na Vercel
 

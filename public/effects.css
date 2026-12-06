@@ -29,12 +29,13 @@
 .example-photo figcaption{margin-top:.45rem;color:var(--muted);font-size:.875rem;overflow-wrap:anywhere}
 .j-meta,.facts dd,.dc-foot .pz{overflow-wrap:anywhere}
 
-:is(#account-dialog,#profile-dialog,#recovery-dialog){margin:auto;width:min(26rem,calc(100% - 2rem));max-height:92dvh;overflow:auto;border:1px solid var(--rule);background:var(--paper);color:var(--fg);padding:clamp(1.25rem,4vw,2rem);box-shadow:8px 8px 0 var(--accent)}
-:is(#account-dialog,#profile-dialog,#recovery-dialog)::backdrop{background:rgb(15 16 18 / .72)}
-:is(#account-form,#profile-form,#recovery-request,#recovery-reset){display:grid;gap:.65rem}
+:is(#account-dialog,#profile-dialog,#recovery-dialog,#recovery-code-dialog){margin:auto;width:min(26rem,calc(100% - 2rem));max-height:92dvh;overflow:auto;border:1px solid var(--rule);background:var(--paper);color:var(--fg);padding:clamp(1.25rem,4vw,2rem);box-shadow:8px 8px 0 var(--accent)}
+:is(#account-dialog,#profile-dialog,#recovery-dialog,#recovery-code-dialog)::backdrop{background:rgb(15 16 18 / .72)}
+:is(#account-form,#profile-form,#recovery-request,#recovery-reset,#recovery-code-form,#recovery-code-result,.recovery-field){display:grid;gap:.65rem}
 #forgot-password{justify-self:start}
-#recovery-dialog h2{margin-bottom:.8rem}
-#recovery-dialog .link-btn,#recovery-message:not(:empty){margin-top:.7rem}
+:is(#recovery-dialog,#recovery-code-dialog) h2{margin-bottom:.8rem}
+#recovery-dialog .link-btn,#recovery-message:not(:empty),#recovery-code-message:not(:empty),#close-recovery-code{margin-top:.7rem}
+.recovery-code-value{padding:.75rem;border-radius:.55rem;background:var(--accent-soft);color:var(--fg);font:600 .95rem var(--mono);overflow-wrap:anywhere;user-select:all}
 #account-form .login-brand{font:1.6rem var(--display);margin-bottom:.7rem}
 .login-brand em{color:var(--accent-ink);font-style:normal}
 #account-form h2{font:2.1rem/1 var(--display)}
@@ -320,11 +321,11 @@ main{flex:1;min-width:0}
 .jlist,.d-head,.facts,.sim{border-color:var(--line)}
 .facts,.sim,.contact{border-radius:.65rem}
 .contact,.d-sec p,.dcard h3,.j-title{overflow-wrap:anywhere}
-:is(#account-dialog,#profile-dialog,#recovery-dialog,#settings-dialog,#proposals-dialog,#footer-info){
+:is(#account-dialog,#profile-dialog,#recovery-dialog,#recovery-code-dialog,#settings-dialog,#proposals-dialog,#footer-info){
   border:1px solid var(--rule);border-radius:1.15rem;box-shadow:0 24px 80px -20px #0008;
 }
-:is(#account-dialog,#profile-dialog,#recovery-dialog,#settings-dialog,#proposals-dialog,#footer-info)::backdrop{background:rgb(13 9 20 / .64);backdrop-filter:blur(5px)}
-#account-form h2,.profile-top h2,#recovery-title,#proposals-title,#settings-title,#footer-info h2{
+:is(#account-dialog,#profile-dialog,#recovery-dialog,#recovery-code-dialog,#settings-dialog,#proposals-dialog,#footer-info)::backdrop{background:rgb(13 9 20 / .64);backdrop-filter:blur(5px)}
+#account-form h2,.profile-top h2,#recovery-title,#recovery-code-title,#proposals-title,#settings-title,#footer-info h2{
   font:800 clamp(1.5rem,3vw,2.1rem)/1.1 var(--font);letter-spacing:-.045em;text-transform:none;
 }
 .profile-top,.profile-intro{border-color:var(--line)}

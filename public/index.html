@@ -349,13 +349,18 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
 </dialog>
 <dialog id="recovery-dialog" aria-labelledby="recovery-title">
   <h2 id="recovery-title">Recuperar senha</h2>
-  <form id="recovery-request">
+  <form id="recovery-request" hidden>
     <p>Informe o e-mail cadastrado para receber um link de redefinição.</p>
     <label for="recovery-email">E-mail</label>
     <input id="recovery-email" name="email" type="email" autocomplete="email" maxlength="254" required>
     <button type="submit" class="btn btn-solid">Enviar link</button>
   </form>
-  <form id="recovery-reset" hidden>
+  <form id="recovery-reset">
+    <div id="recovery-code-field" class="recovery-field">
+      <p>Use o código que você guardou ao criar a conta ou em Meu perfil.</p>
+      <label for="recovery-code-input">Código de recuperação</label>
+      <input id="recovery-code-input" name="code" type="text" maxlength="64" autocomplete="off" spellcheck="false" required>
+    </div>
     <label for="recovery-password">Nova senha</label>
     <input id="recovery-password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required>
     <label for="recovery-confirm">Confirmar nova senha</label>
@@ -363,8 +368,24 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
     <button type="submit" class="btn btn-solid">Salvar nova senha</button>
   </form>
   <p id="recovery-message" role="status"></p>
-  <button type="button" id="recovery-resend" class="link-btn" hidden>Solicitar novo link</button>
+  <button type="button" id="recovery-method" class="link-btn" hidden>Enviar link por e-mail</button>
   <button type="button" id="recovery-login" class="link-btn">Voltar ao login</button>
+</dialog>
+<dialog id="recovery-code-dialog" aria-labelledby="recovery-code-title">
+  <h2 id="recovery-code-title">Código de recuperação</h2>
+  <form id="recovery-code-form">
+    <p>Confirme sua senha para gerar um código de uso único. Ao gerar outro, o código anterior perde a validade.</p>
+    <label for="recovery-current-password">Senha atual</label>
+    <input id="recovery-current-password" name="password" type="password" autocomplete="current-password" minlength="10" maxlength="128" required>
+    <button type="submit" class="btn btn-solid">Gerar novo código</button>
+  </form>
+  <div id="recovery-code-result" hidden>
+    <p>Guarde este código em um lugar seguro. Ele aparece uma vez e permite redefinir sua senha.</p>
+    <code id="recovery-code-value" class="recovery-code-value"></code>
+    <button type="button" id="copy-recovery-code" class="btn">Copiar código</button>
+  </div>
+  <p id="recovery-code-message" role="status"></p>
+  <form method="dialog"><button class="btn" id="close-recovery-code" type="submit">Concluir</button></form>
 </dialog>
 <dialog id="profile-dialog" aria-labelledby="profile-title">
   <div class="profile-top"><h2 id="profile-title">Meu perfil</h2><button id="close-profile" type="button" class="btn btn-sm">Fechar</button></div>
@@ -375,6 +396,7 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
   <p id="profile-status" role="status"></p>
   <div id="profile-view"><div id="professional-details"></div>
     <div class="profile-actions"><button id="edit-profile" class="btn btn-solid" type="button" disabled>Editar perfil</button>
+    <button class="btn btn-sm" id="manage-recovery-code" type="button">Código de recuperação</button>
     <button class="btn btn-sm" id="open-proposals" type="button">Propostas</button>
     <button id="logout" type="button" class="link-btn">Sair da conta</button></div>
   </div>

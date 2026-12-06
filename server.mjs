@@ -56,6 +56,12 @@ if (!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE name='account_password_re
 if (!sqlite.prepare('PRAGMA table_info(listings)').all().some(column => column.name === 'version')) {
   sqlite.exec(await readFile(new URL('./drizzle/0008_listing_version.sql', import.meta.url), 'utf8'));
 }
+if (!sqlite.prepare('PRAGMA table_info(accounts)').all().some(column => column.name === 'recovery_digest')) {
+  const migration = await readFile(new URL('./drizzle/0009_recovery_code.sql', import.meta.url), 'utf8');
+  sqlite.exec('BEGIN');
+  try { sqlite.exec(migration); sqlite.exec('COMMIT'); }
+  catch(error) { sqlite.exec('ROLLBACK'); throw error; }
+}
 const DB = {
   prepare(sql) {
     const statement = sqlite.prepare(sql);

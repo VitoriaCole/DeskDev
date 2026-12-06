@@ -495,28 +495,32 @@
 
   });
   const recoveryDialog=$('#recovery-dialog'), recoveryRequest=$('#recovery-request'), recoveryReset=$('#recovery-reset');
-  const recoveryMessage=$('#recovery-message'), recoveryResend=$('#recovery-resend'), recoveryLogin=$('#recovery-login');
-  let resetToken='', recoveryView=0;
-  function openRecovery(token='',email=''){
+  const recoveryMessage=$('#recovery-message'), recoveryMethod=$('#recovery-method'), recoveryLogin=$('#recovery-login');
+  const recoveryCodeField=$('#recovery-code-field'), recoveryCodeInput=$('#recovery-code-input');
+  let resetToken='', recoveryView=0, recoveryMode='code', emailRecoveryAvailable=false;
+  function syncRecoveryMethod(){
+    recoveryMethod.hidden=recoveryMode==='code'&&!emailRecoveryAvailable;
+    recoveryMethod.textContent=recoveryMode==='code'?'Enviar link por e-mail':'Usar código de recuperação';
+  }
+  function openRecovery(mode='code',token=''){
     recoveryView++;
+    recoveryMode=mode;
     resetToken=token;
     recoveryRequest.reset();
     recoveryReset.reset();
-    $('#recovery-title').textContent=token?'Escolha uma nova senha':'Recuperar senha';
-    recoveryRequest.hidden=Boolean(token);
-    recoveryReset.hidden=!token;
-    recoveryResend.hidden=!token;
+    $('#recovery-title').textContent=mode==='link'?'Escolha uma nova senha':'Recuperar senha';
+    recoveryRequest.hidden=mode!=='email';
+    recoveryReset.hidden=mode==='email';
+    recoveryCodeField.hidden=mode!=='code';
+    recoveryCodeInput.disabled=mode!=='code';
     recoveryMessage.textContent='';
-    $('#recovery-email').value=email;
+    syncRecoveryMethod();
     if(accountDialog.open)accountDialog.close();
     if(!recoveryDialog.open)recoveryDialog.showModal();
-    $(token?'#recovery-password':'#recovery-email').focus();
+    $(mode==='link'?'#recovery-password':mode==='email'?'#recovery-email':'#recovery-code-input').focus();
   }
-  $('#forgot-password').onclick=function(){
-    const email=$('#account-name').value.trim();
-    openRecovery('',email.includes('@')?email:'');
-  };
-  recoveryResend.onclick=function(){openRecovery();};
+  $('#forgot-password').onclick=()=>openRecovery();
+  recoveryMethod.onclick=()=>openRecovery(recoveryMode==='code'?'email':'code');
   recoveryLogin.onclick=function(){
     recoveryDialog.close();
     setAccountMode(false);
@@ -542,26 +546,25 @@
     }
     const view=recoveryView;
     const path=resetting?'/conta/redefinir-senha':'/conta/recuperar-senha';
-    const body=resetting?{token:resetToken,password:data.password}:{email:data.email};
+    const credential=recoveryMode==='link'?{token:resetToken}:{code:data.code};
+    const body=resetting?{...credential,password:data.password}:{email:data.email};
     submit.disabled=true;
+    if(resetting)recoveryLogin.disabled=recoveryMethod.disabled=true;
     recoveryMessage.textContent=resetting?'Salvando a nova senha…':'Solicitando o link…';
     try{
-      await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const result=await api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       if(resetting){syncAccount(null,false,true);refresh();}
       if(!recoveryDialog.open||view!==recoveryView)return;
-      recoveryMessage.textContent=resetting?'Senha atualizada. Entre com a nova senha.':
-        'Se o e-mail estiver cadastrado, você receberá um link. Confira também a caixa de spam.';
       if(resetting){
-        resetToken='';
-        recoveryReset.reset();
-        recoveryReset.hidden=true;
-        recoveryResend.hidden=true;
-        $('#recovery-title').textContent='Senha atualizada';
-        recoveryLogin.focus();
-      }
+        recoveryDialog.close();
+        showRecoveryCode(result.recoveryCode,'reset');
+      }else recoveryMessage.textContent='Se o e-mail estiver cadastrado, você receberá um link. Confira também a caixa de spam.';
     }catch(error){
       if(recoveryDialog.open&&view===recoveryView)recoveryMessage.textContent=error.message;
-    }finally{submit.disabled=false;}
+    }finally{
+      submit.disabled=false;
+      if(resetting)recoveryLogin.disabled=recoveryMethod.disabled=false;
+    }
   });
   function openRecoveryLink(){
     const prefix='#redefinir-senha/';
@@ -569,10 +572,62 @@
     const token=location.hash.slice(prefix.length);
     history.replaceState(history.state,'',location.pathname+location.search);
     const valid=/^[a-f0-9]{64}$/.test(token);
-    openRecovery(valid?token:'');
-    if(!valid)recoveryMessage.textContent='Link inválido. Solicite um novo link.';
+    openRecovery(valid?'link':'code',valid?token:'');
+    if(!valid)recoveryMessage.textContent='Link inválido. Use o código que você guardou.';
     return true;
   }
+  recoveryDialog.addEventListener('cancel',function(event){
+    if($('button[type=submit]',recoveryReset).disabled)event.preventDefault();
+  });
+  const recoveryCodeDialog=$('#recovery-code-dialog'), recoveryCodeForm=$('#recovery-code-form');
+  const recoveryCodeResult=$('#recovery-code-result'), recoveryCodeValue=$('#recovery-code-value');
+  const recoveryCodeMessage=$('#recovery-code-message'), closeRecoveryCode=$('#close-recovery-code');
+  let recoveryCodeSource='profile';
+  function showRecoveryCode(code='',source='profile'){
+    recoveryCodeSource=source;
+    $('#recovery-code-title').textContent=source==='reset'?'Senha atualizada':'Código de recuperação';
+    recoveryCodeForm.reset();
+    recoveryCodeForm.hidden=Boolean(code);
+    recoveryCodeResult.hidden=!code;
+    recoveryCodeValue.textContent=code;
+    recoveryCodeMessage.textContent='';
+    if(!recoveryCodeDialog.open)recoveryCodeDialog.showModal();
+    $(code?'#copy-recovery-code':'#recovery-current-password').focus();
+  }
+  $('#manage-recovery-code').onclick=()=>showRecoveryCode();
+  $('#copy-recovery-code').onclick=async function(){
+    try{
+      await navigator.clipboard.writeText(recoveryCodeValue.textContent);
+      recoveryCodeMessage.textContent='Código copiado.';
+    }catch{recoveryCodeMessage.textContent='Selecione o código para copiar manualmente.';}
+  };
+  recoveryCodeForm.onsubmit=async function(event){
+    event.preventDefault();
+    const submit=$('button[type=submit]',recoveryCodeForm);
+    if(submit.disabled)return;
+    submit.disabled=closeRecoveryCode.disabled=true;
+    recoveryCodeMessage.textContent='Gerando um código…';
+    try{
+      const result=await api('/conta/codigo-recuperacao',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(Object.fromEntries(new FormData(recoveryCodeForm)))
+      });
+      showRecoveryCode(result.recoveryCode);
+    }catch(error){recoveryCodeMessage.textContent=error.message;}
+    finally{submit.disabled=closeRecoveryCode.disabled=false;}
+  };
+  recoveryCodeDialog.addEventListener('cancel',function(event){
+    if(closeRecoveryCode.disabled)event.preventDefault();
+  });
+  recoveryCodeDialog.addEventListener('close',function(){
+    recoveryCodeValue.textContent='';
+    recoveryCodeForm.reset();
+    if(recoveryCodeSource==='signup')location.reload();
+    if(recoveryCodeSource==='reset'){
+      setAccountMode(false);
+      accountDialog.showModal();
+    }
+  });
   const profileDialog=$('#profile-dialog'), profileForm=$('#profile-form');
   $('#account-btn').onclick=function(){
     if(accountName){openProfile();return;}
@@ -699,8 +754,11 @@
     submit.disabled=true;
     try{
       const data=Object.fromEntries(new FormData(accountForm));
-      await api('/conta/'+(createMode?'criar':'entrar'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-      location.reload();
+      const result=await api('/conta/'+(createMode?'criar':'entrar'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+      if(result.recoveryCode){
+        accountDialog.close();
+        showRecoveryCode(result.recoveryCode,'signup');
+      }else location.reload();
     }catch(error){$('#account-message').textContent=error.message;}
     finally{submit.disabled=false;}
   });
@@ -833,6 +891,8 @@
       var data=await api('/publicacoes');
       if(pending||before!==revision)return;
       searchFailed=false;
+      emailRecoveryAvailable=Boolean(data.recuperacaoEmail);
+      syncRecoveryMethod();
       const wasLoaded=loaded, previousAccount=accountName;
       var changed=JSON.stringify([store.pedidos,store.servicos])!==JSON.stringify([data.pedidos,data.servicos]);
       store.pedidos=data.pedidos;

@@ -64,6 +64,13 @@
       "when": 1796510000000,
       "tag": "0008_listing_version",
       "breakpoints": false
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796511000000,
+      "tag": "0009_recovery_code",
+      "breakpoints": true
     }
   ]
 }
