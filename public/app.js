@@ -498,20 +498,34 @@
   const recoveryMessage=$('#recovery-message'), recoveryMethod=$('#recovery-method'), recoveryLogin=$('#recovery-login');
   const recoveryCodeField=$('#recovery-code-field'), recoveryCodeInput=$('#recovery-code-input');
   const recoveryEmailStatus=$('#recovery-email-status'), recoveryEmailSubmit=$('button[type=submit]',recoveryRequest);
+  const recoveryIdentifier=$('#recovery-email'), recoveryIdentity=$('#recovery-identity');
   let recoveryCredential={}, recoveryView=0, recoveryMode='email', emailRecoveryAvailable=null, sendingRecoveryEmail=false;
   function syncRecoveryMethod(){
     recoveryMethod.hidden=recoveryMode==='device';
     recoveryMethod.textContent=recoveryMode==='email'?'Tenho um código salvo':
       recoveryMode==='link'?'Solicitar outro link':'Usar e-mail cadastrado';
     recoveryEmailSubmit.disabled=sendingRecoveryEmail||emailRecoveryAvailable!==true;
+    recoveryIdentity.disabled=sendingRecoveryEmail;
     recoveryEmailStatus.hidden=emailRecoveryAvailable===true;
     if(emailRecoveryAvailable===false)recoveryEmailStatus.textContent='O envio por e-mail está temporariamente indisponível.';
+  }
+  function setRecoveryIdentifier(byUsername){
+    recoveryIdentifier.type=byUsername?'text':'email';
+    recoveryIdentifier.name=byUsername?'username':'email';
+    recoveryIdentifier.autocomplete=byUsername?'username':'email';
+    recoveryIdentifier.maxLength=byUsername?32:254;
+    recoveryIdentifier.value='';
+    $('label[for="recovery-email"]').textContent=byUsername?'Nome de usuário':'E-mail cadastrado';
+    $('#recovery-request-info').textContent=byUsername?'Informe seu usuário para enviar o link ao e-mail cadastrado na conta.':
+      'Informe o e-mail cadastrado para receber um link de redefinição.';
+    recoveryIdentity.textContent=byUsername?'Tentar pelo e-mail cadastrado':'Tentar pelo nome de usuário';
   }
   function openRecovery(mode='email',credential={}){
     recoveryView++;
     recoveryMode=mode;
     recoveryCredential=credential;
     recoveryRequest.reset();
+    setRecoveryIdentifier(false);
     recoveryReset.reset();
     $('#recovery-title').textContent=mode==='link'||mode==='device'?'Escolha uma nova senha':'Recuperar senha';
     recoveryRequest.hidden=mode!=='email';
@@ -527,6 +541,11 @@
     $(mode==='code'?'#recovery-code-input':mode==='email'?'#recovery-email':'#recovery-password').focus();
   }
   $('#forgot-password').onclick=()=>openRecovery();
+  recoveryIdentity.onclick=()=>{
+    setRecoveryIdentifier(recoveryIdentifier.name==='email');
+    recoveryMessage.textContent='';
+    recoveryIdentifier.focus();
+  };
   recoveryMethod.onclick=()=>openRecovery(recoveryMode==='email'?'code':'email');
   recoveryLogin.onclick=function(){
     recoveryDialog.close();
@@ -555,7 +574,7 @@
     const view=recoveryView;
     const path=resetting?'/conta/redefinir-senha':'/conta/recuperar-senha';
     const credential=recoveryMode==='device'?{device:true}:recoveryMode==='link'?recoveryCredential:{code:data.code};
-    const body=resetting?{...credential,password:data.password}:{email:data.email};
+    const body=resetting?{...credential,password:data.password}:data;
     if(resetting)submit.disabled=recoveryLogin.disabled=recoveryMethod.disabled=true;
     else{
       sendingRecoveryEmail=true;
@@ -569,7 +588,10 @@
       if(resetting){
         recoveryDialog.close();
         showRecoveryCode(result.recoveryCode,'reset');
-      }else recoveryMessage.textContent='Se o e-mail estiver cadastrado, você receberá um link. Confira também a caixa de spam.';
+      }else{
+        recoveryMessage.textContent='Se os dados corresponderem à conta, enviaremos o link ao e-mail cadastrado. Confira também a caixa de spam.';
+        if(result.reference)recoveryMessage.textContent+=' Referência do pedido '+result.reference+'.';
+      }
     }catch(error){
       if(recoveryDialog.open&&view===recoveryView)recoveryMessage.textContent=error.message;
     }finally{

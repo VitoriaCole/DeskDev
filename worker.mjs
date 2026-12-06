@@ -168,6 +168,7 @@ async function verifier(password,salt) {
 }
 
 const validEmail=value=>value.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+const validAccountUsername=value=>/^[a-z0-9_.-]{3,32}$/.test(value);
 const validPassword=value=>typeof value==='string'&&value.length>=10&&value.length<=128;
 const canSendRecoveryEmail=env=>Boolean(env.DESCOPE_PROJECT_ID)||
   (Boolean(env.BREVO_API_KEY)&&validEmail(env.DESKDEV_RESET_FROM??''));
@@ -233,19 +234,24 @@ async function replaceRecoveryCode(request,db,session){
   return saved?json({recoveryCode:code}):json({erro:'Os dados da conta mudaram em outra aba. Tente novamente.'},409);
 }
 
-async function sendPasswordReset(db,env,email){
+async function sendPasswordReset(db,env,lookup,identifier){
+  const condition=lookup==='username'?'username=?':'email=?';
+  const account=await db.prepare(`SELECT username,email FROM accounts WHERE ${condition}`).bind(identifier).first();
+  const email=account?.email;
+  if(!email||!validEmail(email))return 'sem endereco elegivel';
+
   const now=Date.now();
   const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
   const descope=Boolean(env.DESCOPE_PROJECT_ID);
   const lifetime=descope?descopeResetLifetime:resetLifetime;
   const cooldown=descope?descopeResetCooldown:resetCooldown;
   const digest=await ownerDigest(descope?'descope:'+token:token);
-  const account=await db.prepare(`INSERT INTO account_password_resets(digest,username,expires)
+  const reserved=await db.prepare(`INSERT INTO account_password_resets(digest,username,expires)
     SELECT ?, a.username, ? FROM accounts a
-    WHERE a.email=? AND NOT EXISTS (
+    WHERE a.username=? AND a.email=? AND NOT EXISTS (
       SELECT 1 FROM account_password_resets p WHERE p.username=a.username AND p.expires>?
-    ) RETURNING username`).bind(digest,now+lifetime,email,now+lifetime-cooldown).first();
-  if(!account)return;
+    ) RETURNING username`).bind(digest,now+lifetime,account.username,email,now+lifetime-cooldown).first();
+  if(!reserved)return 'pedido recente ou conta alterada';
   await db.prepare(`DELETE FROM account_password_resets WHERE rowid IN (
     SELECT rowid FROM account_password_resets WHERE expires<=? ORDER BY expires LIMIT 100
   ) RETURNING digest`).bind(now).all();
@@ -256,8 +262,7 @@ async function sendPasswordReset(db,env,email){
     redirectUrl.searchParams.set('estado',token);
     const response=await requestDescope(env,'signup-in/email',{loginId:email,redirectUrl:redirectUrl.href});
     await response.body?.cancel();
-    if(!response.ok)console.error('DeskDev: envio de recuperação recusado pelo Descope.',response.status);
-    return;
+    return response.ok?'aceito pelo Descope':'Descope rejeitou com HTTP '+response.status;
   }
   const link=resetSite+'#redefinir-senha/'+token;
   const response=await fetch('https://api.brevo.com/v3/smtp/email',{
@@ -273,20 +278,28 @@ async function sendPasswordReset(db,env,email){
     signal:AbortSignal.timeout(8000)
   });
   await response.body?.cancel();
-  if(!response.ok)console.error('DeskDev: envio de recuperação recusado pelo provedor.',response.status);
+  return response.ok?'aceito pelo Brevo':'Brevo rejeitou com HTTP '+response.status;
 }
 
 async function passwordRecovery(request,db,env,url,action,context,session){
   const body=await bodyJson(request,2048);
   if(action==='recuperar-senha'){
-    const email=typeof body?.email==='string'?body.email.trim().toLowerCase():'';
-    if(!validEmail(email))throw new Invalid('Informe o e-mail cadastrado na sua conta.');
+    const byUsername=typeof body?.username==='string';
+    const field=byUsername?'username':'email';
+    const identifier=typeof body?.[field]==='string'?body[field].trim().toLowerCase():'';
+    const validIdentifier=byUsername?validAccountUsername(identifier):validEmail(identifier);
+    if(!validIdentifier)
+      throw new Invalid(byUsername?'Informe seu nome de usuário no DeskDev.':'Informe o e-mail cadastrado na sua conta.');
     if(!canSendRecoveryEmail(env))
       return json({erro:'O envio de recuperação está temporariamente indisponível. Tente mais tarde.'},503);
-    const send=sendPasswordReset(db,env,email).catch(()=>console.error('DeskDev: falha no envio de recuperação.'));
+    const reference=crypto.randomUUID().replaceAll('-','').slice(0,12);
+    // Keep the same public response for requests with and without a matching account.
+    const send=sendPasswordReset(db,env,field,identifier)
+      .then(result=>console.info('DeskDev: recuperação por e-mail',reference,result))
+      .catch(()=>console.error('DeskDev: recuperação por e-mail',reference,'falha interna'));
     if(context?.waitUntil)context.waitUntil(send);
     else await send;
-    return json({ok:true},202);
+    return json({ok:true,reference},202);
   }
 
   const byDevice=body?.device===true;
@@ -395,7 +408,7 @@ async function account(request,db,url,token,env,context) {
   const body=await bodyJson(request,8192);
   let username=String(body?.username??'').trim().toLowerCase();
   const password=body?.password;
-  const validName=/^[a-z0-9_.-]{3,32}$/.test(username);
+  const validName=validAccountUsername(username);
   if((!validName && (action==='criar'||!validEmail(username)))||!validPassword(password))
     throw new Invalid('Use um usuário de 3 a 32 caracteres e uma senha de 10 a 128 caracteres.');
   let checkedSalt;

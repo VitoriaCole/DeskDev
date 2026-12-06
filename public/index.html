@@ -350,11 +350,12 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
 <dialog id="recovery-dialog" aria-labelledby="recovery-title">
   <h2 id="recovery-title">Recuperar senha</h2>
   <form id="recovery-request">
-    <p>Informe o e-mail cadastrado para receber um link de redefinição.</p>
+    <p id="recovery-request-info">Informe o e-mail cadastrado para receber um link de redefinição.</p>
     <label for="recovery-email">E-mail cadastrado</label>
     <input id="recovery-email" name="email" type="email" autocomplete="email" maxlength="254" required>
     <button type="submit" class="btn btn-solid" disabled>Enviar link</button>
     <p id="recovery-email-status" class="hint" role="status">Verificando a disponibilidade do envio por e-mail…</p>
+    <button type="button" id="recovery-identity" class="link-btn">Tentar pelo nome de usuário</button>
   </form>
   <form id="recovery-reset" hidden>
     <div id="recovery-code-field" class="recovery-field">
