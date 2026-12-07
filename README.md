@@ -30,3 +30,9 @@ Importe o repositório na Vercel e selecione como raiz a pasta que contém verce
 Os visitantes utilizam o domínio da Vercel. A função encaminha as operações para a API pública do DeskDev no Sites, que mantém os registros. Mantenha o site de origem publicado e público. Cada domínio tem seus próprios cookies. Uma publicação feita como visitante é gerenciada no navegador e domínio de origem. Para publicações feitas com login, entre com a mesma conta.
 O endereço da Vercel acompanha automaticamente a página, os estilos e o JavaScript publicados no DeskDev de origem. Alterações na função de API ou nas rotas da Vercel exigem uma nova publicação do projeto na Vercel.
 
+## Segurança
+
+Os limites de login, cadastro, recuperação, contatos e alterações são aplicados no banco da aplicação. Configure `DESKDEV_INGRESS_KEY` como um segredo aleatório compartilhado entre a Vercel e a origem. A origem usa essa chave para aceitar o endereço encaminhado pela Vercel e para calcular os identificadores dos limites. O acesso direto usa o endereço informado pela Cloudflare. Os registros expiram e guardam somente o identificador calculado.
+
+Configure `DESKDEV_PASSWORD_PEPPER` como um segundo segredo independente no ambiente da origem antes de usar o cadastro em produção. O DeskDev o usa para proteger os verificadores de senha e atualiza contas antigas quando a senha correta é apresentada. Preserve esse segredo junto com o plano de restauração do banco. O código de recuperação e o e-mail cadastrado continuam disponíveis para redefinir a senha.
+

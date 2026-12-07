@@ -8,6 +8,8 @@ const headers = {
   'X-Frame-Options': 'DENY',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
   'Referrer-Policy': 'no-referrer',
+  'Strict-Transport-Security': 'max-age=31536000',
+  'Cross-Origin-Resource-Policy': 'same-origin',
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
 };
 
@@ -16,6 +18,85 @@ function json(data, status = 200, extra = {}) {
 }
 
 class Invalid extends Error {}
+
+function sameSecret(left,right){
+  if(typeof left!=='string'||typeof right!=='string'||left.length!==right.length)return false;
+  let difference=0;
+  for(let i=0;i<left.length;i++)difference|=left.charCodeAt(i)^right.charCodeAt(i);
+  return difference===0;
+}
+
+const minute=60*1000;
+const accountLimits={
+  entrar:['login',30,5*minute],
+  criar:['cadastro',8,10*minute],
+  'recuperar-senha':['pedido-recuperacao',15,10*minute],
+  'redefinir-senha':['troca-senha',25,10*minute],
+  'codigo-recuperacao':['codigo-recuperacao',12,10*minute],
+};
+
+function ratePolicy(method,path){
+  if(method==='GET'&&/^\/api\/(pedidos|servicos)\/\d+\/contato$/.test(path))return ['contato',45,5*minute];
+  if(method==='GET')return null;
+  const accountAction=method==='POST'&&path.match(/^\/api\/conta\/([a-z-]+)$/)?.[1];
+  if(Object.hasOwn(accountLimits,accountAction))return accountLimits[accountAction];
+  if(/^\/api\/(pedidos|servicos|propostas|conta\/(foto|perfil))(\/|$)/.test(path))return ['escrita',100,10*minute];
+  return null;
+}
+
+function clientAddress(request,env){
+  const trusted=Boolean(env.DESKDEV_INGRESS_KEY)&&sameSecret(
+    request.headers.get('X-DeskDev-Ingress'),env.DESKDEV_INGRESS_KEY);
+  const address=(trusted?request.headers.get('X-DeskDev-Client-IP'):env.LOCAL_CLIENT_IP??request.headers.get('CF-Connecting-IP'))?.toLowerCase();
+  if(!address||!/^[0-9a-f:.]{3,45}$/.test(address))return 'desconhecido';
+  if(!address.includes(':'))return address;
+  const parsed=URL.parse('http://['+address+']/');
+  if(!parsed)return 'desconhecido';
+  const host=parsed.hostname.slice(1,-1);
+  const [prefix,suffix]=host.split('::');
+  const groups=prefix?prefix.split(':'):[];
+  if(suffix!==undefined){
+    const tail=suffix?suffix.split(':'):[];
+    groups.push(...Array(8-groups.length-tail.length).fill('0'),...tail);
+  }
+  if(groups.slice(0,6).join(':')==='0:0:0:0:0:ffff'){
+    const octets=groups.slice(6).flatMap(group=>{
+      const part=Number.parseInt(group,16);
+      return [part>>8,part&255];
+    });
+    return octets.join('.');
+  }
+  return groups.slice(0,4).join(':')+'::/64';
+}
+
+async function checkRateLimit(request,env,context,[category,limit,window]){
+  const now=Date.now();
+  const bucket=await ownerDigest([env.DESKDEV_INGRESS_KEY??'',category,clientAddress(request,env)].join(':'));
+  const hit=await env.DB.prepare(`INSERT INTO security_limits(bucket,hits,expires) VALUES(?,1,?)
+    ON CONFLICT(bucket) DO UPDATE SET
+      hits=CASE WHEN expires<=? THEN 1 ELSE hits+1 END,
+      expires=CASE WHEN expires<=? THEN excluded.expires ELSE expires END
+    WHERE expires<=? OR hits<?
+    RETURNING hits`).bind(bucket,now+window,now,now,now,limit).first();
+  if(!hit){
+    const row=await env.DB.prepare('SELECT expires FROM security_limits WHERE bucket=?').bind(bucket).first();
+    return json({erro:'Muitas solicitações. Aguarde um pouco e tente novamente.'},429,
+      {'Retry-After':String(Math.max(1,Math.ceil(((row?.expires??now)-now)/1000)))});
+  }
+  if(Math.random()<1/32){
+    const clean=async()=>{
+      for(const [table,key] of [['security_limits','bucket'],['account_sessions','digest']]){
+        await env.DB.prepare(`DELETE FROM ${table} WHERE ${key} IN (
+          SELECT ${key} FROM ${table} WHERE expires<=? ORDER BY expires LIMIT 128
+        ) RETURNING ${key}`).bind(now).all();
+      }
+    };
+    const cleanup=clean().catch(()=>console.error('DeskDev: falha ao limpar registros expirados.'));
+    if(context?.waitUntil)context.waitUntil(cleanup);
+    else await cleanup;
+  }
+  return null;
+}
 
 function text(input, key, max, min = 1) {
   const value = typeof input[key] === 'string' ? input[key].trim() : '';
@@ -29,10 +110,30 @@ function choice(input, key, options) {
   return value;
 }
 
+function validJpeg(bytes){
+  if(!bytes.endsWith('\xff\xd9'))return false;
+  const numberAt=offset=>bytes.charCodeAt(offset)*256+bytes.charCodeAt(offset+1);
+  let offset=2;
+  while(offset+3<bytes.length){
+    if(bytes.charCodeAt(offset++)!==0xff)return false;
+    while(bytes.charCodeAt(offset)===0xff)offset++;
+    const marker=bytes.charCodeAt(offset++);
+    const size=numberAt(offset);
+    if(marker===0xda||!(size>=2)||offset+size>bytes.length-2)return false;
+    if([0xc0,0xc1,0xc2].includes(marker)){
+      if(size<8)return false;
+      const height=numberAt(offset+3), width=numberAt(offset+5);
+      return width>0&&height>0&&width<=4096&&height<=4096&&width*height<=12000000;
+    }
+    offset+=size;
+  }
+  return false;
+}
+
 function checkedPhoto(foto,limit=720000) {
   if (foto !== undefined && (typeof foto !== 'string' || foto.length > limit ||
       foto.length % 4 !== 0 || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(foto) ||
-      !atob(foto).endsWith('\xff\xd9'))) {
+      !validJpeg(atob(foto)))) {
     throw new Invalid('A foto enviada é inválida.');
   }
   return foto;
@@ -142,7 +243,9 @@ async function bodyJson(request, maxBytes=736384) {
       }
       data += decoder.decode(value, {stream: true});
     }
-    return JSON.parse(data + decoder.decode());
+    const parsed=JSON.parse(data + decoder.decode());
+    if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new Invalid('Preencha os dados do formulário.');
+    return parsed;
   } catch (error) {
     if (error instanceof Invalid) throw error;
     throw new Invalid('Os dados enviados estão incompletos.');
@@ -160,9 +263,14 @@ function cookie(token,url,seconds) {
   return 'deskdev_session='+token+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+seconds+(url.protocol==='https:'?'; Secure':'');
 }
 
-async function verifier(password,salt) {
+async function verifier(password,salt,pepper) {
   const encoder=new TextEncoder();
-  const key=await crypto.subtle.importKey('raw',encoder.encode(password),'PBKDF2',false,['deriveBits']);
+  let input=encoder.encode(password);
+  if(pepper){
+    const hmac=await crypto.subtle.importKey('raw',encoder.encode(pepper),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    input=await crypto.subtle.sign('HMAC',hmac,input);
+  }
+  const key=await crypto.subtle.importKey('raw',input,'PBKDF2',false,['deriveBits']);
   const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:encoder.encode(salt),iterations:100000},key,256);
   return Array.from(new Uint8Array(bits),b=>b.toString(16).padStart(2,'0')).join('');
 }
@@ -203,29 +311,39 @@ async function createRecoveryCode(){
   return {code:raw.match(/.{8}/g).join('-').toUpperCase(),digest:await ownerDigest(raw)};
 }
 
-async function passwordError(db,user,password){
-  if(user?.retry_at>Date.now())return json({erro:'Aguarde alguns minutos para tentar novamente.'},429,{
+async function passwordError(db,user,password,env){
+  const now=Date.now();
+  if(user?.retry_at>now)return json({erro:'Aguarde alguns minutos para tentar novamente.'},429,{
     'Retry-After':String(Math.max(1,Math.ceil((user.retry_at-Date.now())/1000)))
   });
-  const actual=await verifier(password,user?.salt??'deskdev-unknown-account');
-  if(!user||actual!==user.verifier){
-    if(user)await db.prepare(`UPDATE accounts SET failures=(failures+1)%6,retry_at=CASE WHEN failures>=5 THEN ? ELSE 0 END
-      WHERE username=? AND salt=? RETURNING username`).bind(Date.now()+300000,user.username,user.salt).first();
+  const pepper=env.DESKDEV_PASSWORD_PEPPER;
+  if(user?.password_scheme===2&&!pepper)throw new Error('Proteção de senha indisponível.');
+  const actual=await verifier(password,user?.salt??'deskdev-unknown-account',
+    !user||user.password_scheme===2?pepper:undefined);
+  if(!user||!sameSecret(actual,user.verifier)){
+    if(user)await db.prepare(`UPDATE accounts
+      SET failures=CASE WHEN retry_at>0 THEN 1 ELSE failures+1 END,
+        retry_at=CASE WHEN retry_at=0 AND failures>=5 THEN ? ELSE 0 END
+      WHERE username=? AND salt=? AND retry_at<=? RETURNING username`)
+      .bind(now+5*minute,user.username,user.salt,now).first();
     return json({erro:'Usuário ou senha incorretos.'},401);
   }
-  await db.prepare('UPDATE accounts SET failures=0,retry_at=0 WHERE username=? AND salt=? RETURNING username')
-    .bind(user.username,user.salt).first();
+  const upgrade=Boolean(pepper)&&user.password_scheme===1;
+  await db.prepare(`UPDATE accounts SET failures=0,retry_at=0,verifier=?,password_scheme=?
+    WHERE username=? AND salt=? AND verifier=? RETURNING username`)
+    .bind(upgrade?await verifier(password,user.salt,pepper):actual,upgrade?2:user.password_scheme,
+      user.username,user.salt,user.verifier).first();
   return null;
 }
 
-async function replaceRecoveryCode(request,db,session){
+async function replaceRecoveryCode(request,db,session,env){
   const username=session&&(await identity(db,'',session)).username;
   if(!username)return json({erro:'Entre na conta para gerar um código de recuperação.'},401);
   const {password}=await bodyJson(request,2048)??{};
   if(!validPassword(password))throw new Invalid('Informe a senha atual da conta.');
-  const user=await db.prepare('SELECT username,salt,verifier,retry_at,recovery_digest FROM accounts WHERE username=?')
+  const user=await db.prepare('SELECT username,salt,verifier,password_scheme,retry_at,recovery_digest FROM accounts WHERE username=?')
     .bind(username).first();
-  const error=await passwordError(db,user,password);
+  const error=await passwordError(db,user,password,env);
   if(error)return error;
   const {code,digest}=await createRecoveryCode();
   const saved=await db.prepare(`UPDATE accounts SET recovery_digest=?
@@ -324,11 +442,13 @@ async function passwordRecovery(request,db,env,url,action,context,session){
   const filter=byDevice?deviceRecoveryFilter:
     byCode?'recovery_digest=?':'username=(SELECT username FROM account_password_resets WHERE digest=? AND expires>?)';
   const args=()=>byDevice?deviceRecoveryArgs(digest):byCode?[digest]:[digest,Date.now()];
-  const active=await db.prepare(`SELECT email,salt FROM accounts WHERE ${filter}`).bind(...args()).first();
+  const active=await db.prepare(`SELECT email,salt,password_scheme FROM accounts WHERE ${filter}`).bind(...args()).first();
   if(!active)return json({erro:error},byDevice?403:400);
   const replacement=await createRecoveryCode();
   const salt=crypto.randomUUID();
-  const passwordVerifier=await verifier(body.password,salt);
+  const pepper=env.DESKDEV_PASSWORD_PEPPER;
+  if(active.password_scheme===2&&!pepper)throw new Error('Proteção de senha indisponível.');
+  const passwordVerifier=await verifier(body.password,salt,pepper);
   if(byDescope){
     const response=await requestDescope(env,'verify',{token:body.descopeToken});
     if(!response.ok){
@@ -341,9 +461,9 @@ async function passwordRecovery(request,db,env,url,action,context,session){
     if(!active.email||user?.verifiedEmail!==true||user.test===true||
       typeof user.email!=='string'||user.email.toLowerCase()!==active.email)return json({erro:error},400);
   }
-  const updated=await db.prepare(`UPDATE accounts SET salt=?,verifier=?,failures=0,retry_at=0,recovery_digest=?
+  const updated=await db.prepare(`UPDATE accounts SET salt=?,verifier=?,password_scheme=?,failures=0,retry_at=0,recovery_digest=?
     WHERE ${filter} AND salt=? AND email IS ? RETURNING username`)
-    .bind(salt,passwordVerifier,replacement.digest,...args(),active.salt,active.email).first();
+    .bind(salt,passwordVerifier,pepper?2:1,replacement.digest,...args(),active.salt,active.email).first();
   if(!updated)return json({erro:error},byDevice?403:400);
   return json({ok:true,recoveryCode:replacement.code},200,{'Set-Cookie':cookie('',url,0)});
 }
@@ -403,7 +523,7 @@ async function account(request,db,url,token,env,context) {
   }
   if(action==='recuperar-senha'||action==='redefinir-senha')
     return passwordRecovery(request,db,env,url,action,context,token);
-  if(action==='codigo-recuperacao')return replaceRecoveryCode(request,db,token);
+  if(action==='codigo-recuperacao')return replaceRecoveryCode(request,db,token,env);
   if(!['entrar','criar'].includes(action))return json({erro:'Operação indisponível.'},404);
   const body=await bodyJson(request,8192);
   let username=String(body?.username??'').trim().toLowerCase();
@@ -418,15 +538,16 @@ async function account(request,db,url,token,env,context) {
     if(!validEmail(email))throw new Invalid('Informe um e-mail válido para criar a conta.');
     const salt=crypto.randomUUID();
     const recovery=await createRecoveryCode();
-    const row=await db.prepare(`INSERT INTO accounts(username,owner_key,salt,verifier,email,recovery_digest)
-      VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING username`)
-      .bind(username,crypto.randomUUID(),salt,await verifier(password,salt),email,recovery.digest).first();
+    const pepper=env.DESKDEV_PASSWORD_PEPPER;
+    const row=await db.prepare(`INSERT INTO accounts(username,owner_key,salt,verifier,password_scheme,email,recovery_digest)
+      VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING username`)
+      .bind(username,crypto.randomUUID(),salt,await verifier(password,salt,pepper),pepper?2:1,email,recovery.digest).first();
     if(!row)return json({erro:'O usuário ou e-mail já está cadastrado.'},409);
     checkedSalt=salt;
     recoveryCode=recovery.code;
   }else{
-    const user=await db.prepare('SELECT username,salt,verifier,retry_at FROM accounts WHERE username=? OR email=?').bind(username,username).first();
-    const error=await passwordError(db,user,password);
+    const user=await db.prepare('SELECT username,salt,verifier,password_scheme,retry_at FROM accounts WHERE username=? OR email=?').bind(username,username).first();
+    const error=await passwordError(db,user,password,env);
     if(error)return error;
     username=user.username;
     checkedSalt=user.salt;
@@ -521,6 +642,14 @@ async function api(request, env, url, context) {
   const method = request.method;
   const db = env.DB;
   if (!db) return json({erro: 'Banco de dados indisponível.'}, 503);
+  if(!['GET','POST','PATCH','DELETE'].includes(method))return json({erro:'Operação indisponível.'},405);
+  if(method!=='GET'&&request.headers.get('Origin')!==url.origin)
+    return json({erro:'Abra o DeskDev para fazer esta ação.'},403);
+  const policy=ratePolicy(method,pathname);
+  if(policy){
+    const blocked=await checkRateLimit(request,env,context,policy);
+    if(blocked)return blocked;
+  }
 
   let token = ownerCookie(request);
   const session=request.headers.get('Cookie')?.match(/(?:^|;\s*)deskdev_session=([a-f0-9]{32})(?:;|$)/)?.[1];
@@ -589,7 +718,7 @@ export default {
         return await api(request, env, url, context);
       } catch (error) {
         if (error instanceof Invalid) return json({erro: error.message}, 400);
-        console.error('DeskDev database or runtime failure:', error);
+        console.error('DeskDev: falha interna ao processar a solicitação.', error?.name);
         return json({erro: 'Não foi possível concluir agora. Tente novamente.'}, 503);
       }
     }

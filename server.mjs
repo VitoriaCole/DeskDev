@@ -62,6 +62,12 @@ if (!sqlite.prepare('PRAGMA table_info(accounts)').all().some(column => column.n
   try { sqlite.exec(migration); sqlite.exec('COMMIT'); }
   catch(error) { sqlite.exec('ROLLBACK'); throw error; }
 }
+if (!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE name='security_limits'").get()) {
+  const migration = await readFile(new URL('./drizzle/0010_security.sql', import.meta.url), 'utf8');
+  sqlite.exec('BEGIN');
+  try { sqlite.exec(migration); sqlite.exec('COMMIT'); }
+  catch(error) { sqlite.exec('ROLLBACK'); throw error; }
+}
 const DB = {
   prepare(sql) {
     const statement = sqlite.prepare(sql);
@@ -92,6 +98,8 @@ createServer(async (incoming, outgoing) => {
     });
     const result = await worker.fetch(request, {
       DB,
+      LOCAL_CLIENT_IP:incoming.socket.remoteAddress,
+      DESKDEV_PASSWORD_PEPPER:process.env.DESKDEV_PASSWORD_PEPPER,
       DESCOPE_PROJECT_ID:process.env.DESCOPE_PROJECT_ID,
       BREVO_API_KEY:process.env.BREVO_API_KEY,
       DESKDEV_RESET_FROM:process.env.DESKDEV_RESET_FROM
