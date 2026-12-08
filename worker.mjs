@@ -151,6 +151,15 @@ function validate(kind, input) {
   if (!email && !phone) throw new Invalid('Informe um e-mail válido ou um telefone com DDD.');
   const servico = choice(input, 'servico', services);
   if (kind === 'pedidos') {
+    const estadoSite=text(input,'estadoSite',10,0);
+    if(estadoSite&&!['novo','existente','indefinido'].includes(estadoSite))
+      throw new Invalid('Confira a situação atual do projeto.');
+    const siteAtual=estadoSite==='existente'?text(input,'siteAtual',240,0):'';
+    if(siteAtual){
+      const link=URL.parse(siteAtual);
+      if(!link||link.protocol!=='https:'||link.username||link.password)
+        throw new Invalid('Use um endereço público do site que comece com https://.');
+    }
     return {
       contato, servico, foto,
       titulo: text(input, 'titulo', 90),
@@ -159,6 +168,8 @@ function validate(kind, input) {
       descricao: text(input, 'descricao', 600, 30),
       orcamento: choice(input, 'orcamento', budgets),
       prazo: text(input, 'prazo', 120),
+      estadoSite, siteAtual,
+      entregasEsperadas:text(input,'entregasEsperadas',360,0),
     };
   }
   const preco = input.preco;
@@ -600,7 +611,8 @@ async function proposals(request,db,url,session){
   if(!username)return json({erro:'Entre na sua conta para acessar propostas.'},401);
   if(request.method==='GET'){
     const {results}=await db.prepare(`
-      SELECT p.id,COALESCE(json_extract(l.details,'$.titulo'),p.title) AS title,p.sender,p.amount,p.deadline,p.message,
+      SELECT p.id,p.listing_id AS listingId,COALESCE(json_extract(l.details,'$.titulo'),p.title) AS title,
+        p.sender,p.amount,p.deadline,p.message,p.deliverables,p.support,
         p.recipient=? AS received,
         (SELECT count(*) FROM proposal_events e WHERE e.proposal_id=p.id AND e.recipient=? AND e.seen_at IS NULL) AS unread,
         CASE WHEN l.id IS NULL AND p.status='pendente' THEN 'encerrada' ELSE p.status END AS status
@@ -627,13 +639,15 @@ async function proposals(request,db,url,session){
     throw new Invalid('Informe um valor entre R$ 0,01 e R$ 1.000.000.');
   const deadline=text(body,'deadline',120);
   const message=text(body,'message',1600,10);
+  const deliverables=text(body,'deliverables',800,0);
+  const support=text(body,'support',280,0);
   const created=await db.prepare(`
-    INSERT INTO proposals (listing_id,title,recipient,sender,amount,deadline,message)
-    SELECT id,json_extract(details,'$.titulo'),owner_key,?,?,?,?
+    INSERT INTO proposals (listing_id,title,recipient,sender,amount,deadline,message,deliverables,support)
+    SELECT id,json_extract(details,'$.titulo'),owner_key,?,?,?,?,?,?
     FROM listings WHERE id=? AND kind='pedidos' AND owner_key<>?
       AND EXISTS(SELECT 1 FROM accounts WHERE owner_key=listings.owner_key)
     ON CONFLICT(listing_id,sender) DO NOTHING RETURNING id
-  `).bind(username,body.amount,deadline,message,body.listingId,owner).first();
+  `).bind(username,body.amount,deadline,message,deliverables,support,body.listingId,owner).first();
   return created?json(created,201):json({erro:'Este pedido não aceita uma nova proposta desta conta.'},409);
 }
 

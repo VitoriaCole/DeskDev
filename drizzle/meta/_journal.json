@@ -78,6 +78,13 @@
       "when": 1796667025000,
       "tag": "0010_security",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796667200000,
+      "tag": "0011_proposal_details",
+      "breakpoints": true
     }
   ]
 }

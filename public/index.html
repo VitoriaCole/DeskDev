@@ -1,6 +1,6 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <title>DeskDev</title>
-<link rel="icon" type="image/png" sizes="96x96" href="./favicon.png">
+<link rel="icon" type="image/png" sizes="96x96" href="./favicon-transparent.png">
 <meta name="description" content="Encontre vagas e serviços de desenvolvimento para empresas e profissionais.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -440,9 +440,21 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
     <p id="proposal-job"></p>
     <label>Valor em reais<input name="amount" type="number" min="0.01" max="1000000" step="0.01" required></label>
     <label>Prazo<input name="deadline" type="text" maxlength="120" required></label>
+    <label>O que você vai entregar<textarea name="deliverables" rows="3" maxlength="800" required placeholder="Ex.: Cardápio, formulário de encomendas e publicação do site"></textarea></label>
+    <label>Suporte após a entrega<input name="support" type="text" maxlength="280" required placeholder="Ex.: 30 dias para correções ou sem suporte incluído"></label>
     <label>Mensagem<textarea name="message" minlength="10" maxlength="1600" required></textarea></label>
     <button class="btn btn-solid" type="submit">Enviar proposta</button>
   </form>
+  <button class="btn btn-sm" type="button" id="open-proposal-comparison" hidden>Comparar propostas</button>
+  <section id="proposal-comparison" aria-labelledby="proposal-comparison-title" hidden>
+    <div class="proposal-comparison-controls">
+      <h3 id="proposal-comparison-title" tabindex="-1">Comparar propostas</h3>
+      <button class="btn btn-sm" type="button" id="close-proposal-comparison">Voltar às propostas</button>
+    </div>
+    <label for="proposal-comparison-project">Pedido</label>
+    <select id="proposal-comparison-project"></select>
+    <div id="proposal-comparison-table" class="proposal-comparison-scroll" role="region" aria-label="Comparação das propostas" tabindex="0"></div>
+  </section>
   <div id="proposals-list"></div>
   <form method="dialog"><button class="btn btn-sm">Fechar</button></form>
 </dialog>
@@ -556,12 +568,26 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
       </div>
 
       <div id="view-publicar" role="tabpanel" aria-labelledby="sub-publicar">
-        <p class="intro">Descreva o serviço em poucas linhas. Os devs veem o pedido na busca de vagas e chamam você pelo contato que informar.</p>
+        <p class="intro">Conte o que você precisa resolver. O DeskDev ajuda a organizar o pedido para os devs entenderem o projeto e enviarem uma proposta.</p>
         <div class="cols">
           <form class="form" id="form-pedido" aria-label="Novo pedido">
             <p class="listing-edit-heading" data-edit-heading hidden></p>
-            <fieldset class="fs">
-              <legend><span class="fs-t"><b>01</b>Negócio</span></legend>
+            <ol class="order-steps" aria-label="Etapas do pedido">
+              <li aria-current="step">Seu projeto</li>
+              <li>Prazo e referências</li>
+              <li>Revisar e publicar</li>
+            </ol>
+            <fieldset class="fs" data-order-step>
+              <legend class="fs-t" tabindex="-1">Conte o que você precisa</legend>
+              <div class="field">
+                <span class="lbl" id="p-serv-l">Tipo de serviço</span>
+                <div class="chips" id="p-servicos" role="radiogroup" aria-labelledby="p-serv-l"></div>
+              </div>
+              <div class="field">
+                <label for="p-desc">Qual problema você quer resolver?</label>
+                <textarea id="p-desc" name="descricao" maxlength="600" minlength="30" required placeholder="Ex.: Recebo encomendas por mensagem e quero organizar os pedidos da padaria em um só lugar."></textarea>
+                <span class="hint">Descreva como funciona hoje e o que você quer que mude. Use pelo menos 30 caracteres.</span>
+              </div>
               <div class="field">
                 <label for="p-titulo">Título do pedido</label>
                 <input type="text" id="p-titulo" name="titulo" maxlength="90" required placeholder="Ex.: Site com cardápio para padaria">
@@ -585,20 +611,26 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
                 </div>
               </div>
             </fieldset>
-            <fieldset class="fs">
-              <legend><span class="fs-t"><b>02</b>Serviço</span></legend>
+            <fieldset class="fs" data-order-step hidden>
+              <legend class="fs-t" tabindex="-1">Prazo e referências</legend>
               <div class="field">
-                <span class="lbl" id="p-serv-l">Tipo de serviço</span>
-                <div class="chips" id="p-servicos" role="radiogroup" aria-labelledby="p-serv-l"></div>
+                <label for="p-site-status">Já existe um site ou sistema?</label>
+                <select id="p-site-status" name="estadoSite">
+                  <option value="">Selecione, se souber</option>
+                  <option value="novo">Ainda não, é um projeto novo</option>
+                  <option value="existente">Sim, já existe</option>
+                  <option value="indefinido">Ainda não sei</option>
+                </select>
+              </div>
+              <div class="field" id="p-site-field" hidden>
+                <label for="p-site">Endereço público do site <span class="opt">(opcional)</span></label>
+                <input type="url" id="p-site" name="siteAtual" maxlength="240" pattern="https://.+" placeholder="https://seusite.com.br" disabled>
+                <span class="hint">O endereço ficará visível no pedido.</span>
               </div>
               <div class="field">
-                <label for="p-desc">O que precisa ser feito</label>
-                <textarea id="p-desc" name="descricao" maxlength="600" minlength="30" required placeholder="Conte o que o negócio faz, o que o site ou sistema precisa ter e o que já existe hoje."></textarea>
-                <span class="hint">Mínimo de 30 caracteres.</span>
+                <label for="p-entregas">O que precisa estar pronto na entrega? <span class="opt">(opcional)</span></label>
+                <textarea id="p-entregas" name="entregasEsperadas" rows="3" maxlength="360" placeholder="Ex.: O cliente escolhe os produtos, informa o endereço e envia a encomenda pelo WhatsApp."></textarea>
               </div>
-            </fieldset>
-            <fieldset class="fs">
-              <legend><span class="fs-t"><b>03</b>Orçamento e contato</span></legend>
               <div class="row2">
                 <div class="field">
                   <label for="p-orc">Orçamento</label>
@@ -610,11 +642,6 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
                 </div>
               </div>
               <div class="field">
-                <label for="p-contato">Contato para o dev</label>
-                <input type="text" id="p-contato" name="contato" maxlength="80" required placeholder="WhatsApp ou e-mail">
-                <span class="hint">Use um e-mail ou WhatsApp com DDD para contato profissional.</span>
-              </div>
-              <div class="field">
                 <label for="p-foto">Foto de referência <span class="opt">(opcional)</span></label>
                 <input id="p-foto" name="foto" type="file" accept="image/jpeg,image/png,image/webp">
                 <span class="hint">Uma imagem JPG, PNG ou WebP de até 10 MB. A foto ficará visível na publicação.</span>
@@ -623,12 +650,22 @@ select.pill{padding-right:32px;background-image:url("data:image/svg+xml,%3Csvg x
                   <label class="consent"><input type="checkbox" data-remove-photo> Remover foto atual</label>
                 </div>
               </div>
+            </fieldset>
+            <fieldset class="fs" data-order-step hidden>
+              <legend class="fs-t" tabindex="-1">Revise seu pedido</legend>
+              <dl id="pedido-review" class="order-review"></dl>
+              <div class="field">
+                <label for="p-contato">Contato para o dev</label>
+                <input type="text" id="p-contato" name="contato" maxlength="80" required placeholder="WhatsApp ou e-mail">
+                <span class="hint">Use um e-mail ou WhatsApp com DDD para contato profissional.</span>
+              </div>
               <label class="consent"><input name="consent" type="checkbox" required> Autorizo mostrar este contato a quem tem acesso ao DeskDev.</label>
             </fieldset>
             <div class="form-foot">
-              <button class="btn btn-solid" type="submit">Publicar pedido</button>
+              <button class="btn" type="button" id="pedido-voltar" hidden>Voltar</button>
+              <button class="btn btn-solid" type="submit">Continuar</button>
               <button class="btn" type="button" data-cancel-edit hidden>Cancelar edição</button>
-              <span class="hint" data-create-hint>O pedido entra na busca de vagas na hora.</span>
+              <span class="hint" data-create-hint hidden>O pedido entra na busca de vagas na hora.</span>
             </div>
             <p class="listing-form-status" data-listing-status role="status"></p>
           </form>

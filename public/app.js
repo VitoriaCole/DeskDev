@@ -22,6 +22,7 @@
   var SERVICOS=['Site institucional','Loja virtual','Landing page','Agendamento online','Ajustes e manutenção','App mobile','Automação e integrações','SEO e desempenho'];
   var ORCAMENTOS=['Até R$ 500','R$ 500 a R$ 1.500','R$ 1.500 a R$ 5.000','Acima de R$ 5.000','A combinar'];
   var ORC_RANK={'A combinar':0,'Até R$ 500':1,'R$ 500 a R$ 1.500':2,'R$ 1.500 a R$ 5.000':3,'Acima de R$ 5.000':4};
+  const siteStatusLabels={novo:'Projeto novo',existente:'Site ou sistema existente',indefinido:'A definir'};
   var NEGOCIOS=['Padaria','Salão de beleza','Barbearia','Clínica','Restaurante','Loja de roupas','Academia','Escritório contábil','Pet shop','Oficina mecânica'];
   var ACCENTS=[
     {id:'vermelho',nome:'Vermelho',sw:'#DC2A1A'},
@@ -191,7 +192,7 @@
       if(f.salvas&&!isSaved(p.id))return false;
       if(f.loc&&norm(p.local).indexOf(norm(f.loc))<0)return false;
       if(f.q){
-        var hay=norm([p.titulo,p.descricao,p.tipoNegocio,p.servico].join(' '));
+        var hay=norm([p.titulo,p.descricao,p.entregasEsperadas,p.tipoNegocio,p.servico].join(' '));
         if(!norm(f.q).split(/\s+/).filter(Boolean).every(function(w){return hay.indexOf(w)>-1;}))return false;
       }
       return true;
@@ -248,6 +249,7 @@
     detailFor=sel;
     var p=findPedido(sel);
     if(!p){box.append(el('div',{class:'d-empty'},[el('code',{text:'$ selecione uma vaga'}),el('p',{text:'Os detalhes do pedido aparecem aqui.'})]));return;}
+    const currentSite=publicPortfolio(p.siteAtual);
     var contact=contactBox();
     var save=el('button',{class:'btn','data-save':p.id,type:'button','aria-pressed':String(isSaved(p.id))},[icon('bm'),el('span',{class:'lbl',text:isSaved(p.id)?'Salva':'Salvar'})]);
     save.addEventListener('click',function(){toggleSave(p.id);});
@@ -307,7 +309,15 @@
       el('div',{class:'d-body'},[
         el('dl',{class:'facts'},[fact('Serviço',p.servico),fact('Orçamento',p.orcamento),fact('Prazo',p.prazo),fact('Local',p.local),fact('Modalidade',isRemote(p)?'Remoto':'Presencial ou híbrido'),fact('Publicado',ago(p.ts))]),
         el('div',{class:'d-sec'},[el('h4',{text:'Sobre o pedido'}),el('p',{text:p.descricao})]),
-        el('div',{class:'d-sec'},[el('h4',{text:'Como propor'}),el('p',{text:'Clique em “Ver contato” e envie um exemplo de trabalho parecido, o prazo que você estima e o valor. Pedidos com proposta objetiva costumam ser respondidos primeiro.'})]),
+        p.estadoSite&&el('div',{class:'d-sec'},[
+          el('h4',{text:'Situação atual'}),
+          el('p',{text:siteStatusLabels[p.estadoSite]}),
+          currentSite&&el('a',{href:currentSite.href,target:'_blank',rel:'noopener noreferrer',text:'Visitar o site informado'})
+        ]),
+        p.entregasEsperadas&&el('div',{class:'d-sec'},[el('h4',{text:'O que precisa estar pronto'}),el('p',{text:p.entregasEsperadas})]),
+        !p.mine&&el('div',{class:'d-sec'},[el('h4',{text:'Como propor'}),el('p',{text:p.acceptsProposals?
+          'Use “Enviar proposta” para informar o valor, o prazo, o que será entregue e o suporte oferecido.':
+          'Use “Ver contato” para enviar uma proposta com o valor, o prazo e o que será entregue.'})]),
         photoView(p,'pedidos','Referência para '+p.titulo),
         simSec
       ])
@@ -328,10 +338,12 @@
       var view=el('a',{class:'btn btn-sm',href:directoryLink('dev',{pedido:p.id}),text:'Ver na busca'});
       var close=el('button',{class:'btn btn-sm',type:'button',text:'Encerrar'});
       close.addEventListener('click',function(){closePedido(p.id,close);});
+      const proposals=p.acceptsProposals&&el('button',{class:'btn btn-sm',type:'button',text:'Propostas','aria-label':'Propostas para '+p.titulo});
+      if(proposals)proposals.onclick=()=>openProposals(null,p.id);
       ul.append(el('li',{class:'mrow'},[
         logo(p.tipoNegocio,p.id,40),
         el('div',{class:'mr-main'},[el('p',{class:'mr-t',text:p.titulo}),el('p',{class:'mr-m',text:'#'+p.id+' · aberto · '+ago(p.ts)})]),
-        el('div',{class:'mr-a'},[view,listingEditButton('pedidos',p),close])
+        el('div',{class:'mr-a'},[view,proposals,listingEditButton('pedidos',p),close])
       ]));
     });
   }
@@ -817,8 +829,12 @@
   });
   const proposalsDialog=$('#proposals-dialog'), proposalForm=$('#proposal-form');
   const proposalStatus=$('#proposals-status'), proposalList=$('#proposals-list');
+  const comparisonPanel=$('#proposal-comparison'), comparisonProject=$('#proposal-comparison-project');
+  const openComparison=$('#open-proposal-comparison');
   let selectedJob=null, proposalLoad=0;
+  let comparableProjects=new Map();
   const statusLabels={pendente:'Pendente',aceita:'Aceita',recusada:'Recusada',encerrada:'Pedido encerrado'};
+  const proposalPrice=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
   function postProposal(data){
     return api('/propostas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   }
@@ -874,13 +890,63 @@
     };
     return panel;
   }
-  async function loadProposals(){
+  function renderProposalComparison(){
+    const proposals=comparableProjects.get(Number(comparisonProject.value));
+    if(!proposals)return;
+    const columns=el('tr',{},[el('th',{scope:'col',text:'Critério'}),
+      ...proposals.map(p=>el('th',{scope:'col',text:'@'+p.sender}))]);
+    const criteria=[
+      ['Valor',p=>proposalPrice.format(p.amount/100)],
+      ['Prazo',p=>p.deadline],
+      ['Entregas',p=>p.deliverables],
+      ['Suporte',p=>p.support],
+      ['Situação',p=>statusLabels[p.status]]
+    ];
+    const rows=criteria.map(([label,present])=>el('tr',{},[
+      el('th',{scope:'row',text:label}),
+      ...proposals.map(p=>el('td',{text:present(p)||'Sem informação'}))
+    ]));
+    $('#proposal-comparison-table').replaceChildren(el('table',{class:'proposal-comparison-table'},[
+      el('caption',{class:'sr',text:'Comparação de propostas para '+proposals[0].title}),
+      el('thead',{},[columns]),
+      el('tbody',{},rows)
+    ]));
+  }
+  function showComparison(active){
+    comparisonPanel.hidden=!active;
+    proposalList.hidden=Boolean(selectedJob)||active;
+    openComparison.hidden=Boolean(selectedJob)||active||!comparableProjects.size;
+    proposalsDialog.classList.toggle('is-comparing',active);
+    if(active)renderProposalComparison();
+  }
+  openComparison.onclick=()=>{
+    showComparison(true);
+    $('#proposal-comparison-title').focus();
+  };
+  $('#close-proposal-comparison').onclick=()=>{
+    showComparison(false);
+    openComparison.focus();
+  };
+  comparisonProject.onchange=renderProposalComparison;
+  async function loadProposals(preferredProject){
     const load=++proposalLoad;
     proposalStatus.textContent='Carregando propostas…';
     try{
       const data=await api('/propostas');
-      if(load!==proposalLoad)return;
+      if(load!==proposalLoad||!proposalsDialog.open)return;
       syncProposalCount(data.naoLidas);
+      const groups=new Map();
+      for(const proposal of data.propostas){
+        if(!proposal.received)continue;
+        if(!groups.has(proposal.listingId))groups.set(proposal.listingId,[]);
+        groups.get(proposal.listingId).push(proposal);
+      }
+      const previousProject=Number(comparisonProject.value);
+      comparableProjects=new Map([...groups].filter(([,items])=>items.length>=2));
+      comparisonProject.replaceChildren(...[...comparableProjects].map(([id,items])=>
+        el('option',{value:id,text:items[0].title+' · pedido #'+id})));
+      if(comparableProjects.has(preferredProject))comparisonProject.value=preferredProject;
+      else if(comparableProjects.has(previousProject))comparisonProject.value=previousProject;
       proposalList.replaceChildren();
       for(const received of [true,false]){
         const stack=el('section',{},[el('h3',{text:received?'Recebidas':'Enviadas'})]);
@@ -889,9 +955,11 @@
         for(const p of items){
           const card=el('article',{class:'proposal-card'},[
             el('h4',{text:p.title}),
-            el('p',{text:statusLabels[p.status]+' · '+new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(p.amount/100)+' · '+p.deadline}),
+            el('p',{text:statusLabels[p.status]+' · '+proposalPrice.format(p.amount/100)+' · '+p.deadline}),
             received?el('p',{text:'Enviada por @'+p.sender}):null,
-            el('p',{text:p.message})
+            el('p',{text:p.message}),
+            p.deliverables&&el('p',{},[el('strong',{text:'Entregas'}),' — '+p.deliverables]),
+            p.support&&el('p',{},[el('strong',{text:'Suporte'}),' — '+p.support])
           ]);
           if(received&&p.status==='pendente'){
             for(const [status,label] of [['aceita','Aceitar'],['recusada','Recusar']]){
@@ -909,18 +977,24 @@
         }
         proposalList.append(stack);
       }
+      const showPreferred=comparableProjects.has(preferredProject);
+      showComparison(comparableProjects.size>0&&(!comparisonPanel.hidden||showPreferred));
+      if(showPreferred)$('#proposal-comparison-title').focus();
       proposalStatus.textContent='';
     }catch(error){if(load===proposalLoad)proposalStatus.textContent=error.message;}
   }
-  function openProposals(job){
+  function openProposals(job,preferredProject){
+    proposalLoad++;
     selectedJob=job||null;
+    comparableProjects=new Map();
+    proposalList.replaceChildren();
+    showComparison(false);
     proposalForm.reset();
     proposalForm.hidden=!job;
-    proposalList.hidden=Boolean(job);
     proposalStatus.textContent='';
     if(job)$('#proposal-job').textContent=job.titulo;
     proposalsDialog.showModal();
-    if(!job)loadProposals();
+    if(!job)loadProposals(preferredProject);
   }
   $('#open-proposals').onclick=function(){profileDialog.close();openProposals();};
   proposalForm.onsubmit=async function(event){
@@ -931,7 +1005,8 @@
     const listingId=selectedJob.id;
     button.disabled=true;
     try{
-      await postProposal({listingId,amount:Math.round(Number(fields.get('amount'))*100),deadline:fields.get('deadline'),message:fields.get('message')});
+      await postProposal({listingId,amount:Math.round(Number(fields.get('amount'))*100),deadline:fields.get('deadline'),
+        deliverables:fields.get('deliverables'),support:fields.get('support'),message:fields.get('message')});
       proposalsDialog.close();toast('Proposta enviada.');
     }catch(error){proposalStatus.textContent=error.message;}
     finally{button.disabled=false;}
@@ -986,6 +1061,65 @@
     button.onclick=()=>openListingEditor(kind,item.id,button);
     return button;
   }
+  const orderForm=$('#form-pedido'), orderPanels=$$('[data-order-step]',orderForm);
+  const orderSteps=$$('.order-steps li',orderForm), orderBack=$('#pedido-voltar');
+  const orderSite=$('#p-site'), orderSiteField=$('#p-site-field');
+  let orderStep=0;
+  orderForm.noValidate=true;
+  function syncOrderSite(){
+    const exists=orderForm.elements.estadoSite.value==='existente';
+    orderSiteField.hidden=!exists;
+    orderSite.disabled=!exists;
+  }
+  orderForm.elements.estadoSite.addEventListener('change',syncOrderSite);
+  function showOrderStep(index,focus=false){
+    orderStep=index;
+    const final=index===orderPanels.length-1, editing=listingEdits.has(orderForm);
+    for(let i=0;i<orderPanels.length;i++){
+      orderPanels[i].hidden=i!==index;
+      orderSteps[i].classList.toggle('is-done',i<index);
+      if(i===index)orderSteps[i].setAttribute('aria-current','step');
+      else orderSteps[i].removeAttribute('aria-current');
+    }
+    syncOrderSite();
+    orderBack.hidden=index===0;
+    $('button[type=submit]',orderForm).textContent=final?(editing?'Salvar alterações':'Publicar pedido'):'Continuar';
+    $('[data-create-hint]',orderForm).hidden=!final||editing;
+    if(final){
+      const values=orderForm.elements;
+      const rows=[
+        ['Título',values.titulo.value],
+        ['Serviço',values.servico.value],
+        ['Negócio e local',values.tipoNegocio.value+' · '+values.local.value],
+        ['O que precisa mudar',values.descricao.value],
+        ['Situação atual',siteStatusLabels[values.estadoSite.value]],
+        ['Site atual',orderSite.disabled?'':orderSite.value],
+        ['Entregas esperadas',values.entregasEsperadas.value],
+        ['Prazo',values.prazo.value],
+        ['Orçamento',values.orcamento.value],
+        ['Foto de referência',values.foto.files[0]?.name||(editing&&!$('[data-edit-photo]',orderForm).hidden&&
+          !$('[data-remove-photo]',orderForm).checked?'Foto atual':'')]
+      ];
+      $('#pedido-review').replaceChildren(...rows.filter(([,value])=>value).map(([label,value])=>
+        el('div',{},[el('dt',{text:label}),el('dd',{text:value})])));
+    }
+    if(focus)$('legend',orderPanels[index]).focus();
+  }
+  function validOrderSteps(panels){
+    for(const panel of panels){
+      const invalid=$$('input,select,textarea',panel).find(field=>field.willValidate&&!field.validity.valid);
+      if(!invalid)continue;
+      showOrderStep(orderPanels.indexOf(panel));
+      invalid.reportValidity();
+      return false;
+    }
+    return true;
+  }
+  orderBack.onclick=()=>{
+    if(orderForm.getAttribute('aria-busy')==='true')return;
+    $('[data-listing-status]',orderForm).textContent='';
+    showOrderStep(orderStep-1,true);
+  };
   async function openListingEditor(kind,id,button){
     const [selector]=forms.find(([,type])=>type===kind);
     const form=$(selector);
@@ -999,7 +1133,8 @@
     try{
       const {record,contato,version}=await api('/'+kind+'/'+id+'/edicao');
       const draft=new FormData(form);
-      const state={id,version,draft,label:form.getAttribute('aria-label'),submit:submit.textContent};
+      const state={id,version,draft,label:form.getAttribute('aria-label'),submit:submit.textContent,
+        step:form===orderForm?orderStep:0};
       form.reset();
       for(const [key,value] of Object.entries({...record,contato})){
         const field=form.elements.namedItem(key);
@@ -1018,6 +1153,7 @@
       photo.hidden=!record.hasPhoto;
       if(record.hasPhoto)$('img',photo).src='/api/'+kind+'/'+id+'/foto';
       listingEdits.set(form,state);
+      if(form===orderForm)showOrderStep(0);
       status.textContent='';
       form.elements.titulo.focus({preventScroll:true});
       form.scrollIntoView({behavior:reduced()?'auto':'smooth',block:'start'});
@@ -1051,6 +1187,7 @@
     photo.hidden=true;
     $('img',photo).removeAttribute('src');
     $('[data-listing-status]',form).textContent='';
+    if(form===orderForm)showOrderStep(state.step);
   }
   forms.forEach(function(entry){
     var f=$(entry[0]),kind=entry[1],lastBody,lastKey;
@@ -1059,7 +1196,8 @@
     $('[data-cancel-edit]',f).onclick=function(){
       if(f.getAttribute('aria-busy')==='true')return;
       finishListingEdit(f);
-      f.elements.titulo.focus();
+      if(f===orderForm)$('legend',orderPanels[orderStep]).focus();
+      else f.elements.titulo.focus();
     };
     f.elements.foto.addEventListener('change',function(){
       if(this.files.length)removePhoto.checked=false;
@@ -1067,6 +1205,15 @@
     f.addEventListener('submit',async function(e){
       e.preventDefault();
       if(!loaded||f.getAttribute('aria-busy')==='true')return;
+      if(f===orderForm){
+        const final=orderStep===orderPanels.length-1;
+        if(!validOrderSteps(final?orderPanels:[orderPanels[orderStep]]))return;
+        if(!final){
+          status.textContent='';
+          showOrderStep(orderStep+1,true);
+          return;
+        }
+      }
       var data=Object.fromEntries(new FormData(f));
       const edit=listingEdits.get(f);
       data.consent=data.consent==='on';
@@ -1089,7 +1236,11 @@
         const record=await api(path,{method:edit?'PATCH':'POST',headers,body});
         store[kind]=[record].concat(store[kind].filter(function(item){return item.id!==record.id;})).sort(function(a,b){return b.id-a.id;});
         if(edit)finishListingEdit(f);
-        else{lastBody=undefined;f.reset();}
+        else{
+          lastBody=undefined;
+          f.reset();
+          if(f===orderForm)showOrderStep(0);
+        }
         status.textContent='';
         renderAll();
         toast(edit?'Alterações salvas.':kind==='pedidos'?'Pedido publicado. Ele já aparece nas vagas.':'Anúncio publicado. Ele já aparece para as empresas.');
@@ -1140,7 +1291,7 @@
     const work=()=>allPedidos().map(p=>({
       href:directoryLink('dev',{pedido:p.id}), type:'Trabalho', title:p.titulo,
       summary:[p.servico,p.local,p.orcamento].join(' · '),
-      keywords:[p.tipoNegocio,p.descricao,p.prazo], ts:p.ts
+      keywords:[p.tipoNegocio,p.descricao,p.entregasEsperadas,p.prazo], ts:p.ts
     }));
     const companies=()=>allPedidos().map(p=>({
       href:directoryLink('dev',{pedido:p.id}), type:'Empresa', title:p.tipoNegocio,

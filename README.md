@@ -2,6 +2,8 @@
 
 Mural de vagas e serviços de desenvolvimento. Empresas publicam pedidos e devs anunciam serviços. O contato é mostrado sob demanda. O visitante gerencia suas publicações com um cookie do navegador. Quem cria uma conta com nome de usuário, e-mail e senha pode gerenciar em outros aparelhos as publicações que fez enquanto estava conectado. Os favoritos e as preferências visuais ficam no navegador.
 
+Na **Área da empresa**, o pedido guiado reúne os dados do projeto, o prazo e as referências e permite revisar o pedido antes de publicar. Em **Seus pedidos → Propostas** ou em **Meu perfil → Propostas**, compare duas ou mais propostas do mesmo pedido por valor, prazo, entregas, suporte e situação.
+
 ## Executar
 
 Com Node.js 24 ou superior, rode `npm start` na pasta do projeto e acesse `http://127.0.0.1:8787`. O banco SQLite é inicializado na pasta `data/` e as publicações persistem ao reiniciar. A porta padrão pode ser alterada com `DESKDEV_PORT`.
